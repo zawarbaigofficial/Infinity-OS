@@ -75,7 +75,11 @@ install_packages() {
   shift
   log "installing: $*"
   if ! chroot "${ROOTFS}" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
-    /usr/bin/apt-get install -y --no-install-recommends "$@"; then
+    /usr/bin/apt-get install -y --no-install-recommends \
+      -o Acquire::Languages=none \
+      -o Dpkg::Options::=--force-confdef \
+      -o Dpkg::Options::=--force-confold \
+      "$@"; then
     if [ "${fatal}" = "fatal" ]; then
       die "package installation failed: $*"
     fi
@@ -106,17 +110,22 @@ bootstrap_rootfs() {
     "${DISTRO_SUITE}" "${ROOTFS}" "${MIRROR}"
 
   cp /etc/resolv.conf "${ROOTFS}/etc/resolv.conf"
+
+  # Keep apt fast: no service starts, no initramfs rebuild inside the chroot.
+  mkdir -p "${ROOTFS}/usr/sbin" "${ROOTFS}/etc/initramfs-tools"
+  printf '#!/bin/sh\nexit 101\n' > "${ROOTFS}/usr/sbin/policy-rc.d"
+  chmod 0755 "${ROOTFS}/usr/sbin/policy-rc.d"
+  echo 'update_initramfs=no' > "${ROOTFS}/etc/initramfs-tools/update-initramfs.conf"
+
   mount_rootfs
 
   install_packages fatal "${KERNEL_FLAVOR}" linux-firmware kmod udev dbus \
-    initramfs-tools busybox-initramfs libgl1-mesa-dri libegl1 libgles2 \
-    libxkbcommon0 libwayland-client0 fonts-dejavu-core ca-certificates zstd \
-    e2fsprogs xz-utils
+    busybox-static libgl1-mesa-dri libegl1 libgles2 \
+    libxkbcommon0 libwayland-client0 fonts-dejavu-core ca-certificates
 
   # Desktop stack: best effort, the image still boots without it.
   install_packages optional seatd cage labwc waybar wofi xwayland \
-    libgtk-3-0t64 libwebkit2gtk-4.1-0 network-manager wpasupplicant sudo \
-    fonts-noto-color-emoji alsa-utils
+    libgtk-3-0t64 libwebkit2gtk-4.1-0 network-manager wpasupplicant sudo
 
   chroot "${ROOTFS}" apt-get clean
   rm -rf "${ROOTFS}/var/lib/apt/lists"/*
@@ -373,9 +382,10 @@ build_iso() {
 
   build_initramfs
 
-  log "packing the squashfs root image (this takes a few minutes)"
+  log "packing the squashfs root image"
+  # Level 3 keeps the image small enough and builds several times faster.
   mksquashfs "${ROOTFS}" "${ISO_ROOT}/LiveOS/squashfs.img" \
-    -comp zstd -Xcompression-level 15 -noappend -quiet
+    -comp zstd -Xcompression-level 3 -processors "$(nproc)" -noappend -quiet
 
   fetch_limine
   cp "${RUST_DIR}/boot/limine.cfg" "${ISO_ROOT}/boot/limine/limine.cfg"
