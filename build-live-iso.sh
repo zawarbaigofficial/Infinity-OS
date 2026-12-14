@@ -268,7 +268,7 @@ build_initramfs() {
   [ -n "${busybox}" ] || die "busybox not found (install busybox-static)"
   cp -L "${busybox}" "${INITRAMFS_DIR}/bin/busybox"
   for applet in sh mount umount mkdir modprobe insmod sleep switch_root cat \
-    ls dmesg echo lsmod findmnt blkid; do
+    ls dmesg echo lsmod findmnt blkid losetup; do
     ln -sf /bin/busybox "${INITRAMFS_DIR}/bin/${applet}"
   done
 
@@ -282,11 +282,23 @@ build_initramfs() {
     patterns+=(-o -name "${name}.ko" -o -name "${name}.ko.xz" -o -name "${name}.ko.zst"
       -o -name "${name}.ko.gz")
   done
-  local copied=0
+  local copied=0 rel target
   while IFS= read -r file; do
-    local rel="${file#"${modules_dir}"/kernel/}"
-    mkdir -p "$(dirname "${INITRAMFS_DIR}/lib/modules/${version}/kernel/${rel}")"
-    cp -L "${file}" "${INITRAMFS_DIR}/lib/modules/${version}/kernel/${rel}/"
+    rel="${file#"${modules_dir}"/kernel/}"
+    # Unpack compressed modules: the initramfs modprobe is a static busybox.
+    case "${rel}" in
+      *.zst) rel="${rel%.zst}" ;;
+      *.xz) rel="${rel%.xz}" ;;
+      *.gz) rel="${rel%.gz}" ;;
+    esac
+    target="${INITRAMFS_DIR}/lib/modules/${version}/kernel/${rel}"
+    mkdir -p "$(dirname "${target}")"
+    case "${file}" in
+      *.zst) zstd -d -q -f -o "${target}" "${file}" ;;
+      *.xz) xz -dc "${file}" > "${target}" ;;
+      *.gz) gzip -dc "${file}" > "${target}" ;;
+      *) cp -L "${file}" "${target}" ;;
+    esac
     copied=$((copied + 1))
   done < <(find "${modules_dir}/kernel" -type f \( "${patterns[@]:1}" \) 2>/dev/null || true)
 

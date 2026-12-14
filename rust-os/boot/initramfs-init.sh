@@ -50,8 +50,12 @@ done
 [ -n "$found" ] || die "live image not found on any block device"
 msg "live image found on $found"
 
-mount -t squashfs -o ro,loop /mnt/iso/LiveOS/squashfs.img /mnt/ro ||
-  die "cannot mount squashfs image"
+if ! mount -t squashfs -o ro,loop /mnt/iso/LiveOS/squashfs.img /mnt/ro 2>/dev/null; then
+  loopdev="$(losetup -f 2>/dev/null)"
+  [ -n "${loopdev}" ] || die "cannot mount squashfs image (no free loop device)"
+  losetup "${loopdev}" /mnt/iso/LiveOS/squashfs.img || die "losetup failed"
+  mount -t squashfs -o ro "${loopdev}" /mnt/ro || die "cannot mount squashfs image"
+fi
 
 # tmpfs overlay: all writes stay in RAM, the USB medium is never touched.
 mount -t tmpfs -o size=75% tmpfs /mnt/rw || die "cannot create RAM overlay"
