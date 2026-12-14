@@ -10,6 +10,9 @@ msg() { echo "infinity-boot: $*"; }
 
 die() {
   msg "$*"
+  msg "block devices: $(ls /dev/sd* /dev/sr* /dev/nvme* /dev/vd* 2>/dev/null | tr '\n' ' ')"
+  msg "loaded modules: $(lsmod 2>/dev/null | head -n 20 | tr '\n' ' ')"
+  msg "filesystems: $(cat /proc/filesystems 2>/dev/null | tr '\n' ' ')"
   exec /bin/sh
 }
 
@@ -28,6 +31,7 @@ done
 
 mkdir -p /mnt/iso /mnt/ro /mnt/rw /newroot
 
+sleep 2
 msg "waiting for the boot medium"
 tries=0
 found=""

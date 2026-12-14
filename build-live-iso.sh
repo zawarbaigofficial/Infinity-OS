@@ -83,6 +83,15 @@ install_packages() {
   fi
 }
 
+mount_rootfs() {
+  for fs in proc sys dev dev/pts; do
+    mkdir -p "${ROOTFS}/${fs}"
+    if ! mountpoint -q "${ROOTFS}/${fs}" 2>/dev/null; then
+      mount --bind "/${fs}" "${ROOTFS}/${fs}" 2>/dev/null || true
+    fi
+  done
+}
+
 bootstrap_rootfs() {
   if [ "${SKIP_ROOTFS:-0}" = "1" ] && [ -x "${ROOTFS}/bin/sh" ]; then
     log "reusing existing rootfs at ${ROOTFS}"
@@ -97,14 +106,12 @@ bootstrap_rootfs() {
     "${DISTRO_SUITE}" "${ROOTFS}" "${MIRROR}"
 
   cp /etc/resolv.conf "${ROOTFS}/etc/resolv.conf"
-  for fs in proc sys dev dev/pts; do
-    mkdir -p "${ROOTFS}/${fs}"
-    mount --bind "/${fs}" "${ROOTFS}/${fs}" 2>/dev/null || true
-  done
+  mount_rootfs
 
   install_packages fatal "${KERNEL_FLAVOR}" linux-firmware kmod udev dbus \
-    libgl1-mesa-dri libegl1 libgles2 libxkbcommon0 libwayland-client0 \
-    fonts-dejavu-core ca-certificates zstd e2fsprogs
+    initramfs-tools busybox-initramfs libgl1-mesa-dri libegl1 libgles2 \
+    libxkbcommon0 libwayland-client0 fonts-dejavu-core ca-certificates zstd \
+    e2fsprogs xz-utils
 
   # Desktop stack: best effort, the image still boots without it.
   install_packages optional seatd cage labwc waybar wofi xwayland \
@@ -254,6 +261,49 @@ build_initramfs() {
   modules_dir="${ROOTFS}/lib/modules/${version}"
 
   log "building the live initramfs for kernel ${version}"
+  mount_rootfs
+
+  # Let the distribution tool resolve every module dependency (storage, CD-ROM,
+  # filesystems), then swap in the Infinity OS live init.
+  mkdir -p "${ROOTFS}/etc/initramfs-tools/conf.d"
+  cat > "${ROOTFS}/etc/initramfs-tools/conf.d/infinity-live.conf" <<'EOF'
+MODULES=most
+COMPRESS=gzip
+EOF
+  cat > "${ROOTFS}/etc/initramfs-tools/modules" <<'EOF'
+squashfs
+overlay
+loop
+isofs
+sr_mod
+cdrom
+zram
+fat
+vfat
+nls_cp437
+nls_iso8859-1
+EOF
+
+  local work="${BUILD_DIR}/initramfs-unpacked"
+  rm -f "${ROOTFS}/tmp/infinity-initramfs.img"
+  if chroot "${ROOTFS}" mkinitramfs -o /tmp/infinity-initramfs.img "${version}" \
+      >"${BUILD_DIR}/mkinitramfs.log" 2>&1 \
+    && [ -s "${ROOTFS}/tmp/infinity-initramfs.img" ]; then
+    log "mkinitramfs produced $(du -h "${ROOTFS}/tmp/infinity-initramfs.img" | cut -f1)"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+    ( cd "${work}" && gzip -dc "${ROOTFS}/tmp/infinity-initramfs.img" | cpio -id --quiet )
+    rm -f "${work}/init"
+    install -Dm0755 "${RUST_DIR}/boot/initramfs-init.sh" "${work}/init"
+    mkdir -p "${ISO_ROOT}/boot"
+    ( cd "${work}" && find . -print0 | cpio --null -o --format=newc --quiet | gzip -9 ) \
+      > "${ISO_ROOT}/boot/initramfs.img"
+    rm -rf "${work}" "${ROOTFS}/tmp/infinity-initramfs.img"
+    log "initramfs: $(du -h "${ISO_ROOT}/boot/initramfs.img" | cut -f1)"
+    return
+  fi
+
+  warn "mkinitramfs failed (see build/mkinitramfs.log); using the minimal initramfs"
   rm -rf "${INITRAMFS_DIR}"
   mkdir -p "${INITRAMFS_DIR}"/{bin,sbin,lib/modules,proc,sys,dev,run,tmp,mnt,newroot}
 
