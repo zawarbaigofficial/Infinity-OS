@@ -15,3 +15,4 @@ boot.log
 # third-party reference clones
 rust-os/vendor/
 rust-os/target/
+ci-build-log.txt

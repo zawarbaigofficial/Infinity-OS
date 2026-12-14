@@ -270,6 +270,9 @@ build_initramfs() {
 MODULES=most
 COMPRESS=gzip
 EOF
+  if [ -f "${ROOTFS}/etc/initramfs-tools/initramfs.conf" ]; then
+    sed -i 's/^COMPRESS=.*/COMPRESS=gzip/' "${ROOTFS}/etc/initramfs-tools/initramfs.conf"
+  fi
   cat > "${ROOTFS}/etc/initramfs-tools/modules" <<'EOF'
 squashfs
 overlay
@@ -292,7 +295,7 @@ EOF
     log "mkinitramfs produced $(du -h "${ROOTFS}/tmp/infinity-initramfs.img" | cut -f1)"
     rm -rf "${work}"
     mkdir -p "${work}"
-    ( cd "${work}" && gzip -dc "${ROOTFS}/tmp/infinity-initramfs.img" | cpio -id --quiet )
+    ( cd "${work}" && decompress_initramfs "${ROOTFS}/tmp/infinity-initramfs.img" | cpio -id --quiet )
     rm -f "${work}/init"
     install -Dm0755 "${RUST_DIR}/boot/initramfs-init.sh" "${work}/init"
     mkdir -p "${ISO_ROOT}/boot"
@@ -377,6 +380,20 @@ fetch_limine() {
   fi
   if [ ! -x "${LIMINE_DIR}/limine" ]; then
     make -C "${LIMINE_DIR}" >/dev/null
+  fi
+}
+
+# mkinitramfs may use gzip, zstd or xz whatever the distro default is.
+decompress_initramfs() {
+  local img="$1"
+  if zstd -t -q "${img}" >/dev/null 2>&1; then
+    zstd -dc "${img}"
+  elif xz -t "${img}" >/dev/null 2>&1; then
+    xz -dc "${img}"
+  elif gzip -t "${img}" >/dev/null 2>&1; then
+    gzip -dc "${img}"
+  else
+    cat "${img}"
   fi
 }
 
