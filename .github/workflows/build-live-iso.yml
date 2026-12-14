@@ -13,9 +13,9 @@ on:
       - "ci-build-log.txt"
   workflow_dispatch:
     inputs:
-      kernel_flavor:
-        description: "Kernel package inside the image"
-        default: "linux-image-generic"
+      mainline_kernel:
+        description: "Pinned Ubuntu mainline kernel version, such as 7.3.9, or none (build host kernel)"
+        default: "7.3.9"
         required: false
 
 concurrency:
@@ -45,7 +45,8 @@ jobs:
             libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon-dev \
             libwayland-dev libx11-dev libxcb1-dev libssl-dev \
             squashfs-tools xorriso mtools dosfstools cpio gzip zstd \
-            busybox-static debootstrap kmod jq wget openssl \
+            busybox-static debootstrap kmod jq wget curl openssl \
+            linux-firmware dpkg \
             cage labwc waybar wofi seatd dbus dbus-x11 \
             libgl1-mesa-dri libgtk-3-0t64 libwebkit2gtk-4.1-0 \
             fonts-dejavu-core qemu-system-x86 ovmf; do
@@ -79,10 +80,13 @@ jobs:
         continue-on-error: true
 
       - name: Build the live ISO
+        env:
+          MAINLINE_KERNEL: ${{ github.event.inputs.mainline_kernel || '7.3.9' }}
         run: |
           set -o pipefail
           if ! sudo env "PATH=$PATH" \
               SKIP_RUST_BUILD=1 \
+              MAINLINE_KERNEL="${MAINLINE_KERNEL}" \
               APPS_DIR="${GITHUB_WORKSPACE}/build/apps" \
               bash -x build-live-iso.sh > iso-build.log 2>&1; then
             echo "--- last 40 log lines ---"

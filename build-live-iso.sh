@@ -6,7 +6,8 @@
 #   1. debootstrap minbase only (no package downloads inside the chroot),
 #   2. copy the desktop binaries, the Rust userland and every shared library
 #      they need from the build host,
-#   3. take the kernel, modules and firmware from the build host,
+#   3. download the Ubuntu mainline kernel (image + modules .deb) and take
+#      the firmware from the build host,
 #   4. pack LiveOS/squashfs.img and a module aware initramfs,
 #   5. write the ISO with Limine and xorriso.
 #
@@ -14,6 +15,9 @@
 #   ISO_NAME        output file name
 #   DISTRO_SUITE    Ubuntu suite for debootstrap (default: noble)
 #   MIRROR          apt mirror (default: http://archive.ubuntu.com/ubuntu)
+#   MAINLINE_KERNEL pinned Ubuntu mainline kernel version such as "7.3.9",
+#                   or "none" to copy the build host kernel (default: 7.3.9)
+#   KERNEL_BASE_URL mainline kernel mirror (default: kernel.ubuntu.com/mainline)
 #   APPS_DIR        extra apps, e.g. <APPS_DIR>/mission-center (Mission Center)
 #   SKIP_ROOTFS=1   reuse build/rootfs
 #   SKIP_RUST_BUILD=1  reuse rust-os/target/release
@@ -31,6 +35,8 @@ APPS_DIR="${APPS_DIR:-${BUILD_DIR}/apps}"
 DISTRO_SUITE="${DISTRO_SUITE:-noble}"
 MIRROR="${MIRROR:-http://archive.ubuntu.com/ubuntu}"
 ISO_NAME="${ISO_NAME:-infinity-os-1.4-x86_64-live.iso}"
+MAINLINE_KERNEL="${MAINLINE_KERNEL:-7.3.9}"
+KERNEL_BASE_URL="${KERNEL_BASE_URL:-https://kernel.ubuntu.com/mainline}"
 
 START_TIME=${SECONDS}
 log() { printf '\033[1;36m[infinity-build %4ds]\033[0m %s\n' "$((SECONDS - START_TIME))" "$*"; }
@@ -47,7 +53,7 @@ trap report_failure ERR
 
 check_deps() {
   local missing=() bins=(mksquashfs xorriso cpio gzip git make gcc debootstrap \
-    chroot depmod ldd busybox find ldconfig)
+    chroot depmod ldd busybox find ldconfig curl dpkg-deb)
   if [ "${SKIP_RUST_BUILD:-0}" != "1" ]; then
     bins+=(cargo)
   fi
@@ -177,8 +183,105 @@ install_runtime() {
   copy_dir /usr/share/terminfo /usr/share/terminfo
 }
 
-install_kernel() {
-  log "copying kernel, modules and firmware from the build host"
+# --- kernel -----------------------------------------------------------------
+
+# Directory that holds the kernel modules inside the rootfs. Ubuntu debs use
+# usr/lib/modules (merged /usr); a host kernel copy uses lib/modules.
+rootfs_module_root() {
+  local d
+  for d in "${ROOTFS}/lib/modules" "${ROOTFS}/usr/lib/modules"; do
+    if [ -d "${d}" ] && [ -n "$(ls -A "${d}" 2>/dev/null)" ]; then
+      printf '%s\n' "${d}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Turn a pinned version such as "7.3.9" (or "v7.3.9") into the mainline
+# directory name. Prints it, or fails when the value is not a full version.
+mainline_dir_for() {
+  local want="${1#v}"
+  printf '%s' "${want}" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || return 1
+  printf 'v%s\n' "${want}"
+}
+
+# Unpack the Ubuntu mainline linux-image and linux-modules .deb into the rootfs.
+# Returns 1 when the download or the layout is not usable, so the caller can
+# fall back to the kernel of the build host.
+install_mainline_kernel() {
+  local want="${MAINLINE_KERNEL:-7.3.9}"
+  [ "${want}" = "none" ] && return 1
+  command -v dpkg-deb >/dev/null 2>&1 || {
+    warn "dpkg-deb is missing; cannot unpack a mainline kernel"
+    return 1
+  }
+
+  local dir listing base image_deb modules_deb
+  dir="$(mainline_dir_for "${want}")" || {
+    warn "MAINLINE_KERNEL must be a full version such as 7.3.9 (got '${want}')"
+    return 1
+  }
+
+  base="${KERNEL_BASE_URL}/${dir}/amd64"
+  listing="$(curl -fsSL "${base}/" 2>/dev/null || true)"
+  case "${listing}" in
+    *linux-image*) ;;
+    *)
+      base="${KERNEL_BASE_URL}/${dir}"
+      listing="$(curl -fsSL "${base}/" 2>/dev/null || true)"
+      ;;
+  esac
+
+  image_deb="$(printf '%s\n' "${listing}" |
+    grep -oE 'linux-image-unsigned-[0-9][A-Za-z0-9._~+-]*_amd64\.deb' | head -n1)"
+  modules_deb="$(printf '%s\n' "${listing}" |
+    grep -oE 'linux-modules-[0-9][A-Za-z0-9._~+-]*_amd64\.deb' | head -n1)"
+  if [ -z "${image_deb}" ] || [ -z "${modules_deb}" ]; then
+    warn "no kernel .deb in ${base}"
+    return 1
+  fi
+
+  local debs="${BUILD_DIR}/kernel-debs" name
+  mkdir -p "${debs}"
+  log "downloading the Ubuntu mainline kernel ${dir}"
+  for name in "${image_deb}" "${modules_deb}"; do
+    if [ ! -f "${debs}/${name}" ]; then
+      curl -fL --retry 3 --retry-delay 2 -o "${debs}/${name}" \
+        "${base}/${name}" || { warn "download failed: ${name}"; return 1; }
+    fi
+  done
+
+  for name in "${image_deb}" "${modules_deb}"; do
+    dpkg-deb -x "${debs}/${name}" "${ROOTFS}" || {
+      warn "cannot unpack ${name}"
+      return 1
+    }
+  done
+
+  # The .deb puts the modules in usr/lib/modules. Make /lib/modules reach them
+  # even when the rootfs has a plain /lib directory.
+  if [ -d "${ROOTFS}/usr/lib/modules" ] && [ ! -L "${ROOTFS}/lib" ]; then
+    rmdir "${ROOTFS}/lib/modules" 2>/dev/null || true
+    if [ ! -e "${ROOTFS}/lib/modules" ]; then
+      mkdir -p "${ROOTFS}/lib"
+      ln -s ../usr/lib/modules "${ROOTFS}/lib/modules"
+    fi
+  fi
+
+  local modroot version
+  modroot="$(rootfs_module_root)" || {
+    warn "the mainline kernel has no modules; not usable"
+    return 1
+  }
+  version="$(ls -1 "${modroot}" | head -n1)"
+  depmod -b "${ROOTFS}" "${version}" 2>/dev/null || warn "depmod failed for ${version}"
+  log "mainline kernel ${version} is in the rootfs (${modroot#${ROOTFS}})"
+  return 0
+}
+
+# Fallback: use the running kernel of the build host.
+install_host_kernel() {
   local version kernel
   version="$(uname -r)"
   [ -d "/lib/modules/${version}" ] || die "no /lib/modules/${version} on this host"
@@ -187,21 +290,38 @@ install_kernel() {
   if [ -z "${kernel}" ]; then
     kernel="$(ls -1 /boot/vmlinuz-* 2>/dev/null | head -n1 || true)"
   fi
-  [ -n "${kernel}" ] || die "no kernel image in /boot; install linux-image-generic on the host"
+  [ -n "${kernel}" ] || die "no kernel image in /boot; use MAINLINE_KERNEL or install linux-image-generic"
 
-  mkdir -p "${ROOTFS}/boot" "${ROOTFS}/lib/modules"
   cp -L "${kernel}" "${ROOTFS}/boot/vmlinuz-${version}"
   cp -a "/lib/modules/${version}" "${ROOTFS}/lib/modules/" 2>/dev/null || true
+}
 
+# Laptop WiFi, GPU and Bluetooth firmware from the build host.
+install_firmware() {
   local fw fwdir
   for fwdir in iwlwifi-*.ucode iwlwifi*.ucode amdgpu i915 rtw88 rtw89 ath10k \
-    ath11k ath12k regulatory.db regulatory.db.p7s; do
+    ath11k ath12k brcm regulatory.db regulatory.db.p7s; do
     for fw in /lib/firmware/${fwdir}; do
       [ -e "${fw}" ] || continue
       mkdir -p "${ROOTFS}/lib/firmware"
       cp -a "${fw}" "${ROOTFS}/lib/firmware/" 2>/dev/null || true
     done
   done
+}
+
+install_kernel() {
+  mkdir -p "${ROOTFS}/boot" "${ROOTFS}/lib/modules"
+  # Exactly one kernel: the initramfs builder takes the first modules directory.
+  rm -rf "${ROOTFS}"/lib/modules/* "${ROOTFS}"/usr/lib/modules/*
+  rm -f "${ROOTFS}"/boot/vmlinuz-*
+
+  if install_mainline_kernel; then
+    log "kernel source: Ubuntu mainline (${MAINLINE_KERNEL#v})"
+  else
+    log "kernel source: build host ($(uname -r))"
+    install_host_kernel
+  fi
+  install_firmware
 }
 
 configure_rootfs() {
@@ -229,7 +349,7 @@ configure_rootfs() {
   fi
 
   cp "${RUST_DIR}/kernel/infinity_x64.config" "${ROOTFS}/etc/infinity/kernel_x64.config"
-  cp "${RUST_DIR}/boot/limine.conf" "${ROOTFS}/etc/infinity/limine.cfg"
+  cp "${RUST_DIR}/boot/limine.conf" "${ROOTFS}/etc/infinity/limine.conf"
 
   local home="${ROOTFS}/home/live"
   mkdir -p "${home}/.config/labwc" "${home}/.config/waybar" "${home}/.config/wofi" \
@@ -306,9 +426,9 @@ EOF
 }
 
 build_initramfs() {
-  local version busybox
-  version="$(ls -1 "${ROOTFS}"/lib/modules | head -n1)"
-  [ -n "${version}" ] || die "no kernel modules in the rootfs"
+  local version busybox modroot
+  modroot="$(rootfs_module_root)" || die "no kernel modules in the rootfs"
+  version="$(ls -1 "${modroot}" | head -n1)"
   log "building the initramfs for kernel ${version}"
 
   rm -rf "${INITRAMFS_DIR}"
@@ -331,15 +451,21 @@ build_initramfs() {
   : > "${list}"
   local name
   for name in "${wanted[@]}"; do
-    modprobe --show-depends -S "${version}" "${name}" 2>/dev/null |
+    # The modules come from the rootfs, so the module set matches the kernel.
+    modprobe -d "${ROOTFS}" -S "${version}" --show-depends "${name}" 2>/dev/null |
       awk '/^insmod / {print $2}' >> "${list}" || true
   done
   sort -u -o "${list}" "${list}"
 
-  local copied=0 modpath rel target
+  local copied=0 modpath src rel target
   while IFS= read -r modpath; do
-    [ -n "${modpath}" ] && [ -f "${modpath}" ] || continue
-    rel="${modpath#/lib/modules/${version}/}"
+    [ -n "${modpath}" ] || continue
+    src="${modpath}"
+    [ -f "${src}" ] || src="${ROOTFS}${modpath}"
+    [ -f "${src}" ] || continue
+    rel="${src#${ROOTFS}}"
+    rel="${rel#/usr/lib/modules/${version}/}"
+    rel="${rel#/lib/modules/${version}/}"
     case "${rel}" in
       *.zst) rel="${rel%.zst}" ;;
       *.xz) rel="${rel%.xz}" ;;
@@ -347,17 +473,18 @@ build_initramfs() {
     esac
     target="${INITRAMFS_DIR}/lib/modules/${version}/${rel}"
     mkdir -p "$(dirname "${target}")"
-    case "${modpath}" in
-      *.zst) zstd -d -q -f -o "${target}" "${modpath}" ;;
-      *.xz) xz -dc "${modpath}" > "${target}" ;;
-      *.gz) gzip -dc "${modpath}" > "${target}" ;;
-      *) cp -L "${modpath}" "${target}" ;;
+    case "${src}" in
+      *.zst) zstd -d -q -f -o "${target}" "${src}" ;;
+      *.xz) xz -dc "${src}" > "${target}" ;;
+      *.gz) gzip -dc "${src}" > "${target}" ;;
+      *) cp -L "${src}" "${target}" ;;
     esac
     copied=$((copied + 1))
   done < "${list}"
 
-  cp "/lib/modules/${version}/modules.builtin" "${INITRAMFS_DIR}/lib/modules/${version}/" 2>/dev/null || true
-  cp "/lib/modules/${version}/modules.order" "${INITRAMFS_DIR}/lib/modules/${version}/" 2>/dev/null || true
+  cp "${modroot}/${version}/modules.builtin" "${INITRAMFS_DIR}/lib/modules/${version}/" 2>/dev/null || true
+  cp "${modroot}/${version}/modules.order" "${INITRAMFS_DIR}/lib/modules/${version}/" 2>/dev/null || true
+  [ "${copied}" -gt 0 ] || warn "no kernel modules in the initramfs; the ISO may not find its live medium"
   depmod -b "${INITRAMFS_DIR}" "${version}" 2>/dev/null || warn "depmod failed"
   install -Dm0755 "${RUST_DIR}/boot/initramfs-init.sh" "${INITRAMFS_DIR}/init"
 
@@ -388,10 +515,13 @@ build_iso() {
 
   log "packing the squashfs root image"
   mksquashfs "${ROOTFS}" "${ISO_ROOT}/LiveOS/squashfs.img" \
-    -comp zstd -Xcompression-level 3 -processors "$(nproc)" -noappend -quiet
+    -comp zstd -Xcompression-level 7 -processors "$(nproc)" -noappend -quiet
 
   fetch_limine
-  cp "${RUST_DIR}/boot/limine.conf" "${ISO_ROOT}/boot/limine/limine.cfg"
+  # Limine 8.x reads limine.conf (new format). limine.cfg would be parsed as the
+  # old format and fail with "config file contains no valid entries".
+  cp "${RUST_DIR}/boot/limine.conf" "${ISO_ROOT}/boot/limine/limine.conf"
+  cp "${RUST_DIR}/boot/limine.conf" "${ISO_ROOT}/EFI/BOOT/limine.conf"
   cp "${LIMINE_DIR}/limine-bios.sys" "${ISO_ROOT}/boot/limine/"
   cp "${LIMINE_DIR}/limine-bios-cd.bin" "${ISO_ROOT}/boot/limine/"
   cp "${LIMINE_DIR}/limine-uefi-cd.bin" "${ISO_ROOT}/boot/limine/"

@@ -13,7 +13,7 @@ The native parts of Infinity OS. Everything here is Rust and x86_64 Linux.
 Support files:
 
 - `desktop/` — labwc window manager, waybar taskbar, wofi start menu, session script
-- `boot/limine.cfg` — Limine menu and kernel command lines
+- `boot/limine.conf` — Limine 8.x menu and kernel command lines
 - `boot/initramfs-init.sh` — stage 1 live boot: finds `LiveOS/squashfs.img`, builds the RAM overlay, switches root
 - `kernel/infinity_x64.config` — hardened kernel configuration reference
 - `scripts/build-live-iso.sh` — wrapper for the repository root ISO builder
