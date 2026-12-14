@@ -282,18 +282,22 @@ install_apps() {
   install -Dm0755 "${RUST_DIR}/desktop/infinity-session.sh" "${ROOTFS}/usr/bin/infinity-session"
 
   local mc="${APPS_DIR}/mission-center"
-  if [ -x "${mc}/AppRun" ] || [ -d "${mc}/usr" ]; then
+  if [ -x "${mc}/AppRun" ] || [ -x "${mc}/bin/missioncenter" ]; then
     log "including Mission Center"
     rm -rf "${ROOTFS}/opt/mission-center"
     cp -a "${mc}" "${ROOTFS}/opt/mission-center"
     cat > "${ROOTFS}/usr/bin/missioncenter" <<'EOF'
 #!/bin/sh
+# Mission Center is shipped as an AppDir: bin/ holds the programs and lib/
+# holds GTK 4 and libadwaita.
 APPDIR=/opt/mission-center
-export PATH="${APPDIR}/usr/bin:${APPDIR}/bin:$PATH"
-export LD_LIBRARY_PATH="${APPDIR}/usr/lib:${APPDIR}/usr/lib/x86_64-linux-gnu:${APPDIR}/lib:$LD_LIBRARY_PATH"
-export XDG_DATA_DIRS="${APPDIR}/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export APPDIR
+export PATH="${APPDIR}/bin:$PATH"
+export LD_LIBRARY_PATH="${APPDIR}/lib:${APPDIR}/lib/x86_64-linux-gnu:${APPDIR}/usr/lib:$LD_LIBRARY_PATH"
+export XDG_DATA_DIRS="${APPDIR}/share:${APPDIR}/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export GSETTINGS_SCHEMA_DIR="${APPDIR}/share/glib-2.0/schemas${GSETTINGS_SCHEMA_DIR:+:$GSETTINGS_SCHEMA_DIR}"
 export GDK_BACKEND=wayland,x11
-exec "${APPDIR}/AppRun" "$@"
+exec "${APPDIR}/bin/missioncenter" "$@"
 EOF
     chmod 0755 "${ROOTFS}/usr/bin/missioncenter"
   else

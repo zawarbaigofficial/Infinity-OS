@@ -2,85 +2,92 @@
 # Fetches the upstream applications that Infinity OS packages into the live image.
 #
 #  * Mission Center (task manager + resource viewer) — GitLab, GTK4/libadwaita.
-#    The official portable AppImage is extracted, so no GTK 4.22 toolchain is
-#    needed on the build machine.
+#    The official portable AppImage is extracted, so the build machine needs no
+#    GTK 4.22 toolchain.
 #  * rustyfiles (file manager) — GitHub. Upstream targets Windows and macOS
-#    (Win32/COM + GPUI), so it is cloned for reference only; the Ubuntu build
-#    uses the Infinity OS CrateFiles crate, which follows the same model.
+#    (Win32/COM + GPUI), so it is cloned for reference only; the image uses the
+#    Infinity OS CrateFiles crate, which follows the same model.
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APPS_DIR="${APPS_DIR:-${ROOT_DIR}/build/apps}"
-VENDOR_DIR="${ROOT_DIR}/rust-os/vendor"
 
 log() { printf '[apps] %s\n' "$*"; }
 
+appimage_url() {
+  curl -fsSL 'https://gitlab.com/api/v4/projects/mission-center-devs%2Fmission-center/releases?per_page=5' |
+    python3 -c '
+import json, sys
+try:
+    releases = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for release in releases:
+    for link in release.get("assets", {}).get("links", []):
+        url = link.get("url") or link.get("direct_asset_url") or ""
+        if url.lower().endswith(".appimage") and "x86_64" in url.lower():
+            print(url)
+            raise SystemExit
+'
+}
+
 fetch_mission_center() {
   local dest="${APPS_DIR}/mission-center"
-  if [ -d "${dest}" ]; then
-    log "Mission Center already present in ${dest}"
+  if [ -d "${dest}/usr" ] || [ -x "${dest}/AppRun" ]; then
+    log "Mission Center already present"
     return 0
   fi
 
-  log "asking GitLab for the latest Mission Center release"
-  local url=""
-  if command -v jq >/dev/null 2>&1; then
-    url="$(curl -fsSL 'https://gitlab.com/api/v4/projects/mission-center-devs%2Fmission-center/releases?per_page=5' \
-      | jq -r '[.[].assets.links[]? | .direct_asset_url] | map(select(test("x86_64.*\\.AppImage$"; "i"))) | .[0] // empty' \
-      | head -n 1)"
-  fi
-
-  if [ -z "${url}" ] || [ "${url}" = "null" ]; then
-    log "no AppImage asset found in the releases API; skipping Mission Center"
+  local url
+  url="$(appimage_url || true)"
+  if [ -z "${url}" ]; then
+    log "no x86_64 AppImage in the Mission Center releases; skipping"
     return 0
   fi
 
-  log "downloading ${url}"
-  local tmp="${APPS_DIR}/mission-center.AppImage"
   mkdir -p "${APPS_DIR}"
-  if ! curl -fL --retry 3 -o "${tmp}" "${url}"; then
+  local appimage="${APPS_DIR}/mission-center.AppImage" work="${APPS_DIR}/mc-extract"
+  log "downloading ${url}"
+  if ! curl -fL --retry 3 --retry-delay 2 -o "${appimage}" "${url}"; then
     log "download failed; skipping Mission Center"
     return 0
   fi
-  chmod +x "${tmp}"
+  chmod +x "${appimage}"
 
-  local work="${APPS_DIR}/mc-extract"
   rm -rf "${work}" "${dest}"
   mkdir -p "${work}"
-  (
-    cd "${work}"
-    "${APPS_DIR}/mission-center.AppImage" --appimage-extract >/dev/null 2>&1
-  ) || {
+  if ! ( cd "${work}" && "${appimage}" --appimage-extract >/dev/null 2>&1 ); then
     log "AppImage extraction failed; skipping Mission Center"
     return 0
-  }
+  fi
 
   if [ -d "${work}/squashfs-root" ]; then
-    mv "${work}/squashfs-root" "${dest}"
-    log "Mission Center extracted to ${dest}"
+    # squashfs-root can be a symlink to ./AppDir, so copy with dereference.
+    mkdir -p "${dest}"
+    cp -aL "${work}/squashfs-root/." "${dest}/"
+    chmod 0755 "${dest}/AppRun" 2>/dev/null || true
+    log "Mission Center ready in ${dest}"
   else
     log "unexpected AppImage layout; skipping Mission Center"
   fi
-  rm -rf "${work}" "${tmp}"
+  rm -rf "${work}" "${appimage}"
 }
 
 fetch_rustyfiles_reference() {
-  # Reference clone only: this tree never enters the ISO build.
-  local dest="${VENDOR_DIR}/rustyfiles"
-  mkdir -p "${VENDOR_DIR}"
+  local dest="${ROOT_DIR}/rust-os/vendor/rustyfiles"
   if [ -d "${dest}/.git" ]; then
     log "rustyfiles reference clone already present"
     return 0
   fi
+  mkdir -p "$(dirname "${dest}")"
   log "cloning rustyfiles for reference (not built: Windows/macOS only)"
-  rm -rf "${dest}"
   git clone --depth 1 --filter=blob:none --sparse \
     https://github.com/gelenmedya/rustyfiles.git "${dest}" >/dev/null 2>&1 || {
     log "rustyfiles clone failed; continuing"
     return 0
   }
-  (cd "${dest}" && git sparse-checkout set crates/rf-core README.md >/dev/null 2>&1) || true
+  ( cd "${dest}" && git sparse-checkout set crates/rf-core README.md >/dev/null 2>&1 ) || true
 }
 
 fetch_mission_center
