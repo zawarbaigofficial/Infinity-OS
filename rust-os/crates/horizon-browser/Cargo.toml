@@ -1,0 +1,9 @@
+[package]
+name = "horizon-browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tao = "0.30"
+wry = "0.47"
