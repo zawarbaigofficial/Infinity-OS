@@ -287,21 +287,18 @@ nls_cp437
 nls_iso8859-1
 EOF
 
-  local work="${BUILD_DIR}/initramfs-unpacked"
+  # mkinitramfs copies this template to /init, so the image gets every module
+  # dependency plus the Infinity OS live init in one pass.
+  install -Dm0755 "${RUST_DIR}/boot/initramfs-init.sh" \
+    "${ROOTFS}/usr/share/initramfs-tools/init"
+
   rm -f "${ROOTFS}/tmp/infinity-initramfs.img"
   if chroot "${ROOTFS}" mkinitramfs -o /tmp/infinity-initramfs.img "${version}" \
       >"${BUILD_DIR}/mkinitramfs.log" 2>&1 \
     && [ -s "${ROOTFS}/tmp/infinity-initramfs.img" ]; then
-    log "mkinitramfs produced $(du -h "${ROOTFS}/tmp/infinity-initramfs.img" | cut -f1)"
-    rm -rf "${work}"
-    mkdir -p "${work}"
-    ( cd "${work}" && decompress_initramfs "${ROOTFS}/tmp/infinity-initramfs.img" | cpio -id --quiet )
-    rm -f "${work}/init"
-    install -Dm0755 "${RUST_DIR}/boot/initramfs-init.sh" "${work}/init"
     mkdir -p "${ISO_ROOT}/boot"
-    ( cd "${work}" && find . -print0 | cpio --null -o --format=newc --quiet | gzip -9 ) \
-      > "${ISO_ROOT}/boot/initramfs.img"
-    rm -rf "${work}" "${ROOTFS}/tmp/infinity-initramfs.img"
+    cp "${ROOTFS}/tmp/infinity-initramfs.img" "${ISO_ROOT}/boot/initramfs.img"
+    rm -f "${ROOTFS}/tmp/infinity-initramfs.img"
     log "initramfs: $(du -h "${ISO_ROOT}/boot/initramfs.img" | cut -f1)"
     return
   fi
@@ -380,20 +377,6 @@ fetch_limine() {
   fi
   if [ ! -x "${LIMINE_DIR}/limine" ]; then
     make -C "${LIMINE_DIR}" >/dev/null
-  fi
-}
-
-# mkinitramfs may use gzip, zstd or xz whatever the distro default is.
-decompress_initramfs() {
-  local img="$1"
-  if zstd -t -q "${img}" >/dev/null 2>&1; then
-    zstd -dc "${img}"
-  elif xz -t "${img}" >/dev/null 2>&1; then
-    xz -dc "${img}"
-  elif gzip -t "${img}" >/dev/null 2>&1; then
-    gzip -dc "${img}"
-  else
-    cat "${img}"
   fi
 }
 
