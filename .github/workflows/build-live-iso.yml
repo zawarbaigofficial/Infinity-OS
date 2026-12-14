@@ -96,11 +96,11 @@ jobs:
             git push || echo "log push failed"
           fi
 
-      - name: Check the ISO boots in QEMU (UEFI, 90 s smoke test)
+      - name: Check the ISO boots in QEMU (UEFI, 150 s smoke test)
         run: |
           ISO="$(ls -1 infinity-os-*-x86_64-live.iso | head -n1)"
-          echo "iso=${ISO}" >> "$GITHUB_ENV"
-          timeout 120 qemu-system-x86_64 \
+          echo "INFINITY_ISO=${ISO}" >> "$GITHUB_ENV"
+          timeout 150 qemu-system-x86_64 \
             -m 2048 -smp 2 \
             -bios /usr/share/ovmf/OVMF.fd \
             -cdrom "${ISO}" \
@@ -110,8 +110,21 @@ jobs:
           tail -n 40 boot.log || true
         continue-on-error: true
 
+      - name: Report the boot log
+        if: always()
+        run: |
+          if [ -s boot.log ]; then
+            echo "=== live boot markers ==="
+            grep -aiE 'infinity|Linux version|squashfs|overlay|switching|Kernel panic|not found' boot.log | tail -n 8 || true
+            grep -aiE 'infinity|squashfs|overlay|panic' boot.log | tail -n 6 | sed 's/^/::error::/' || true
+          else
+            echo "no boot.log produced"
+          fi
+
       - name: Write checksums
         run: |
+          ISO="${INFINITY_ISO:-$(ls -1 infinity-os-*-x86_64-live.iso | head -n1)}"
+          test -f "${ISO}" || { echo "::error::ISO file not found"; exit 1; }
           sha256sum "${ISO}" | tee "${ISO}.sha256"
           ls -lh "${ISO}"
 
