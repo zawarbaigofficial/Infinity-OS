@@ -263,53 +263,13 @@ build_initramfs() {
   log "building the live initramfs for kernel ${version}"
   mount_rootfs
 
-  # Let the distribution tool resolve every module dependency (storage, CD-ROM,
-  # filesystems), then swap in the Infinity OS live init.
-  mkdir -p "${ROOTFS}/etc/initramfs-tools/conf.d"
-  cat > "${ROOTFS}/etc/initramfs-tools/conf.d/infinity-live.conf" <<'EOF'
-MODULES=most
-COMPRESS=gzip
-EOF
-  if [ -f "${ROOTFS}/etc/initramfs-tools/initramfs.conf" ]; then
-    sed -i 's/^COMPRESS=.*/COMPRESS=gzip/' "${ROOTFS}/etc/initramfs-tools/initramfs.conf"
-  fi
-  cat > "${ROOTFS}/etc/initramfs-tools/modules" <<'EOF'
-squashfs
-overlay
-loop
-isofs
-sr_mod
-cdrom
-zram
-fat
-vfat
-nls_cp437
-nls_iso8859-1
-EOF
-
-  # mkinitramfs copies this template to /init, so the image gets every module
-  # dependency plus the Infinity OS live init in one pass.
-  install -Dm0755 "${RUST_DIR}/boot/initramfs-init.sh" \
-    "${ROOTFS}/usr/share/initramfs-tools/init"
-
-  rm -f "${ROOTFS}/tmp/infinity-initramfs.img"
-  if chroot "${ROOTFS}" mkinitramfs -o /tmp/infinity-initramfs.img "${version}" \
-      >"${BUILD_DIR}/mkinitramfs.log" 2>&1 \
-    && [ -s "${ROOTFS}/tmp/infinity-initramfs.img" ]; then
-    mkdir -p "${ISO_ROOT}/boot"
-    cp "${ROOTFS}/tmp/infinity-initramfs.img" "${ISO_ROOT}/boot/initramfs.img"
-    rm -f "${ROOTFS}/tmp/infinity-initramfs.img"
-    log "initramfs: $(du -h "${ISO_ROOT}/boot/initramfs.img" | cut -f1)"
-    return
-  fi
-
-  warn "mkinitramfs failed (see build/mkinitramfs.log); using the minimal initramfs"
   rm -rf "${INITRAMFS_DIR}"
   mkdir -p "${INITRAMFS_DIR}"/{bin,sbin,lib/modules,proc,sys,dev,run,tmp,mnt,newroot}
 
   busybox=""
-  for candidate in "$(command -v busybox 2>/dev/null || true)" \
-    "${ROOTFS}/bin/busybox" "${ROOTFS}/usr/bin/busybox"; do
+  for candidate in "${ROOTFS}/usr/lib/initramfs-tools/bin/busybox" \
+    "${ROOTFS}/bin/busybox" "${ROOTFS}/usr/bin/busybox" \
+    "$(command -v busybox 2>/dev/null || true)"; do
     if [ -n "${candidate}" ] && [ -x "${candidate}" ]; then
       busybox="${candidate}"
       break
@@ -322,35 +282,46 @@ EOF
     ln -sf /bin/busybox "${INITRAMFS_DIR}/bin/${applet}"
   done
 
-  # Copy the kernel modules the live boot needs, then generate depmod data.
-  local wanted=(squashfs overlay loop zram lz4 lz4_compress zstd zstd_compress \
-    sd_mod sr_mod cdrom usb-storage uas xhci-hcd xhci-pci ehci-hcd ehci-pci \
-    ahci nvme-core nvme virtio_blk virtio_pci virtio_scsi virtio ext4 jbd2 \
-    mbcache vfat exfat fat isofs hid-generic usbhid xhci-pci-renesas)
-  local patterns=()
+  # Modules the live boot needs. modprobe --show-depends adds every dependency
+  # (libahci, libata, cdrom, scsi_mod...), which a plain name match misses.
+  local wanted=(squashfs overlay loop zram lz4 zstd sd_mod sr_mod cdrom \
+    usb-storage uas xhci-hcd xhci-pci ehci-hcd ehci-pci ahci nvme nvme-core \
+    virtio_blk virtio_pci virtio_scsi virtio isofs ext4 jbd2 mbcache vfat fat \
+    exfat nls_cp437 nls_iso8859-1 nls_cp850 usbhid hid hid-generic)
+  local list="${BUILD_DIR}/initramfs-modules.txt"
+  : > "${list}"
   for name in "${wanted[@]}"; do
-    patterns+=(-o -name "${name}.ko" -o -name "${name}.ko.xz" -o -name "${name}.ko.zst"
-      -o -name "${name}.ko.gz")
+    modprobe --show-depends -d "${ROOTFS}" -S "${version}" "${name}" 2>/dev/null \
+      | awk '/^insmod / {print $2}' >> "${list}" || true
   done
-  local copied=0 rel target
-  while IFS= read -r file; do
-    rel="${file#"${modules_dir}"/kernel/}"
+  sort -u -o "${list}" "${list}"
+
+  local copied=0 modpath rel target
+  while IFS= read -r modpath; do
+    [ -n "${modpath}" ] || continue
+    # modprobe -d prints the module path with the rootfs prefix: drop it.
+    case "${modpath}" in "${ROOTFS}"*) modpath="${modpath#"${ROOTFS}"}" ;; esac
+    if [ ! -f "${ROOTFS}${modpath}" ]; then
+      warn "module file missing: ${modpath}"
+      continue
+    fi
+    rel="${modpath#/lib/modules/${version}/}"
     # Unpack compressed modules: the initramfs modprobe is a static busybox.
     case "${rel}" in
       *.zst) rel="${rel%.zst}" ;;
       *.xz) rel="${rel%.xz}" ;;
       *.gz) rel="${rel%.gz}" ;;
     esac
-    target="${INITRAMFS_DIR}/lib/modules/${version}/kernel/${rel}"
+    target="${INITRAMFS_DIR}/lib/modules/${version}/${rel}"
     mkdir -p "$(dirname "${target}")"
-    case "${file}" in
-      *.zst) zstd -d -q -f -o "${target}" "${file}" ;;
-      *.xz) xz -dc "${file}" > "${target}" ;;
-      *.gz) gzip -dc "${file}" > "${target}" ;;
-      *) cp -L "${file}" "${target}" ;;
+    case "${modpath}" in
+      *.zst) zstd -d -q -f -o "${target}" "${ROOTFS}${modpath}" ;;
+      *.xz) xz -dc "${ROOTFS}${modpath}" > "${target}" ;;
+      *.gz) gzip -dc "${ROOTFS}${modpath}" > "${target}" ;;
+      *) cp -L "${ROOTFS}${modpath}" "${target}" ;;
     esac
     copied=$((copied + 1))
-  done < <(find "${modules_dir}/kernel" -type f \( "${patterns[@]:1}" \) 2>/dev/null || true)
+  done < "${list}"
 
   if [ "${copied}" -eq 0 ]; then
     warn "no kernel modules matched; the initramfs relies on built-in drivers"
