@@ -229,7 +229,7 @@ configure_rootfs() {
   fi
 
   cp "${RUST_DIR}/kernel/infinity_x64.config" "${ROOTFS}/etc/infinity/kernel_x64.config"
-  cp "${RUST_DIR}/boot/limine.cfg" "${ROOTFS}/etc/infinity/limine.cfg"
+  cp "${RUST_DIR}/boot/limine.conf" "${ROOTFS}/etc/infinity/limine.cfg"
 
   local home="${ROOTFS}/home/live"
   mkdir -p "${home}/.config/labwc" "${home}/.config/waybar" "${home}/.config/wofi" \
@@ -391,7 +391,7 @@ build_iso() {
     -comp zstd -Xcompression-level 3 -processors "$(nproc)" -noappend -quiet
 
   fetch_limine
-  cp "${RUST_DIR}/boot/limine.cfg" "${ISO_ROOT}/boot/limine/limine.cfg"
+  cp "${RUST_DIR}/boot/limine.conf" "${ISO_ROOT}/boot/limine/limine.cfg"
   cp "${LIMINE_DIR}/limine-bios.sys" "${ISO_ROOT}/boot/limine/"
   cp "${LIMINE_DIR}/limine-bios-cd.bin" "${ISO_ROOT}/boot/limine/"
   cp "${LIMINE_DIR}/limine-uefi-cd.bin" "${ISO_ROOT}/boot/limine/"

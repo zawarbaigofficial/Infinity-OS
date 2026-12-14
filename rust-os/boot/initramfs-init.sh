@@ -24,9 +24,8 @@ mount -t devpts devpts /dev/pts 2>/dev/null || true
 mount -t tmpfs tmpfs /dev/shm 2>/dev/null || true
 mount -t tmpfs tmpfs /run 2>/dev/null || true
 
-for module in squashfs overlay loop zram lz4 zstd sd_mod sr_mod cdrom isofs udf \
-  nls_base nls_cp437 nls_iso8859-1 usb-storage uas xhci-hcd xhci-pci ahci nvme \
-  virtio_blk virtio_pci ext4 vfat exfat; do
+# Load needed filesystem modules
+for module in squashfs overlay loop zstd nls_base nls_cp437 nls_iso8859-1 usb-storage uas xhci-hcd xhci-pci ahci nvme virtio_blk virtio_pci ext4 vfat exfat; do
   modprobe "$module" 2>/dev/null || true
 done
 
@@ -80,9 +79,24 @@ fi
 mount -t tmpfs -o size=75% tmpfs /mnt/rw || die "cannot create RAM overlay"
 mkdir -p /mnt/rw/upper /mnt/rw/work
 mount -t overlay overlay \
-  -o lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work /newroot ||
+  -o lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work /newroot || \
   die "cannot mount overlay root"
 
 mkdir -p /newroot/mnt/iso
 msg "switching to the live root"
+
+# Ensure /sbin/init exists - create symlink to infinity-init if needed
+if [ ! -f /newroot/sbin/init ]; then
+  mkdir -p /newroot/sbin
+  # Try to find infinity-init binary; if not present, use /bin/sh as fallback
+  if [ -f /newroot/usr/bin/infinity-init ]; then
+    ln -sf /usr/bin/infinity-init /newroot/sbin/init
+  elif [ -f /newroot/bin/infinity-init ]; then
+    ln -sf /bin/infinity-init /newroot/sbin/init
+  else
+    # No infinity-init found; use shell as last resort
+    ln -sf /bin/sh /newroot/sbin/init
+  fi
+fi
+
 exec switch_root /newroot /sbin/init
