@@ -1,0 +1,42 @@
+// Infinity OS taskbar (waybar). Windows 11 style: centered launcher, left brand.
+{
+  "layer": "top",
+  "position": "top",
+  "height": 38,
+  "spacing": 6,
+  "margin-top": 0,
+  "modules-left": ["custom/start", "wlr/taskbar"],
+  "modules-center": ["clock"],
+  "modules-right": ["cpu", "memory", "pulseaudio", "network", "battery", "custom/power"],
+
+  "custom/start": {
+    "format": "  ⊞  ",
+    "tooltip": false,
+    "on-click": "wofi --show drun --style /home/live/.config/wofi/style.css --conf /home/live/.config/wofi/config"
+  },
+
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "icon-size": 18,
+    "icon-theme": "hicolor",
+    "tooltip-format": "{title}",
+    "on-click": "activate",
+    "on-click-middle": "close"
+  },
+
+  "clock": {
+    "format": "{:%d %b  %H:%M}",
+    "tooltip-format": "<tt>{calendar}</tt>"
+  },
+
+  "cpu": { "format": "CPU {usage}%", "interval": 2 },
+  "memory": { "format": "RAM {used:0.1f}G", "interval": 3 },
+  "pulseaudio": { "format": "{icon} {volume}%", "format-muted": "muted" },
+  "network": { "format-wifi": "Wi-Fi", "format-ethernet": "LAN", "format-disconnected": "Offline" },
+  "battery": { "format": "{capacity}%", "states": { "warning": 20, "critical": 8 } },
+  "custom/power": {
+    "format": "⏻",
+    "tooltip": false,
+    "on-click": "labwc -e exit 2>/dev/null || pkill -TERM labwc || poweroff"
+  }
+}

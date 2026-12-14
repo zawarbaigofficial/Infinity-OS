@@ -1,0 +1,65 @@
+#!/bin/sh
+# Infinity OS live boot: stage 1 (initramfs).
+# Finds the LiveOS squashfs image on USB / CD-ROM / virtio media, mounts it,
+# builds a writable overlay in RAM, then switches to the real root.
+
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+
+msg() { echo "infinity-boot: $*"; }
+
+die() {
+  msg "$*"
+  exec /bin/sh
+}
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /dev/pts /dev/shm /run
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+mount -t tmpfs tmpfs /dev/shm 2>/dev/null || true
+mount -t tmpfs tmpfs /run 2>/dev/null || true
+
+for module in squashfs overlay loop zram lz4 zstd sd_mod sr_mod cdrom \
+  usb-storage uas xhci-hcd xhci-pci ahci nvme virtio_blk virtio_pci ext4 vfat exfat; do
+  modprobe "$module" 2>/dev/null || true
+done
+
+mkdir -p /mnt/iso /mnt/ro /mnt/rw /newroot
+
+msg "waiting for the boot medium"
+tries=0
+found=""
+while [ "$tries" -lt 30 ]; do
+  for dev in /dev/sr0 /dev/sr1 /dev/sd* /dev/nvme*n* /dev/vd* /dev/mmcblk*p*; do
+    [ -b "$dev" ] || continue
+    if mount -o ro "$dev" /mnt/iso 2>/dev/null; then
+      if [ -f /mnt/iso/LiveOS/squashfs.img ]; then
+        found="$dev"
+        break
+      fi
+      umount /mnt/iso 2>/dev/null || true
+    fi
+  done
+  [ -n "$found" ] && break
+  tries=$((tries + 1))
+  sleep 1
+done
+
+[ -n "$found" ] || die "live image not found on any block device"
+msg "live image found on $found"
+
+mount -t squashfs -o ro,loop /mnt/iso/LiveOS/squashfs.img /mnt/ro ||
+  die "cannot mount squashfs image"
+
+# tmpfs overlay: all writes stay in RAM, the USB medium is never touched.
+mount -t tmpfs -o size=75% tmpfs /mnt/rw || die "cannot create RAM overlay"
+mkdir -p /mnt/rw/upper /mnt/rw/work
+mount -t overlay overlay \
+  -o lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work /newroot ||
+  die "cannot mount overlay root"
+
+mkdir -p /newroot/mnt/iso
+msg "switching to the live root"
+exec switch_root /newroot /sbin/init

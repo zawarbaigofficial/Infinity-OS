@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <theme>
+    <name>Clearlooks</name>
+    <cornerRadius>10</cornerRadius>
+    <titleLayout>NLIMC</titleLayout>
+    <font place="ActiveWindow"><name>DejaVu Sans</name><size>10</size></font>
+    <font place="InactiveWindow"><name>DejaVu Sans</name><size>10</size></font>
+  </theme>
+
+  <core>
+    <gap>6</gap>
+    <adaptiveSync>no</adaptiveSync>
+  </core>
+
+  <keyboard>
+    <default />
+    <keybind key="W-Return"><action name="Execute" command="forgeterm" /></keybind>
+    <keybind key="W-f"><action name="Execute" command="cratefiles /home/live" /></keybind>
+    <keybind key="W-m"><action name="Execute" command="missioncenter" /></keybind>
+    <keybind key="W-b"><action name="Execute" command="horizon-browser" /></keybind>
+    <keybind key="W-q"><action name="Close" /></keybind>
+    <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
+    <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
+    <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
+    <keybind key="W-d"><action name="Execute" command="wtype -P super -P d 2>/dev/null || true" /></keybind>
+  </keyboard>
+</openbox_config>

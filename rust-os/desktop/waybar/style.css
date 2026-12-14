@@ -1,0 +1,59 @@
+/* Infinity OS taskbar — Windows 11 look: dark acrylic, rounded controls. */
+* {
+  font-family: "Inter", "DejaVu Sans", sans-serif;
+  font-size: 13px;
+  border: none;
+  border-radius: 8px;
+}
+
+window#waybar {
+  background: rgba(28, 30, 34, 0.92);
+  color: #f2f4f8;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+#custom-start {
+  background: rgba(96, 165, 250, 0.22);
+  color: #dce9ff;
+  padding: 0 12px;
+  margin: 4px 6px;
+  border-radius: 8px;
+}
+
+#custom-start:hover {
+  background: rgba(96, 165, 250, 0.4);
+}
+
+#taskbar button {
+  padding: 0 8px;
+  margin: 4px 2px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+}
+
+#taskbar button.active,
+#taskbar button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+#clock,
+#cpu,
+#memory,
+#pulseaudio,
+#network,
+#battery,
+#custom-power {
+  padding: 0 10px;
+  margin: 5px 2px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+}
+
+#custom-power:hover,
+#battery.critical {
+  background: rgba(248, 113, 113, 0.35);
+}
+
+#battery.warning {
+  color: #fbbf24;
+}

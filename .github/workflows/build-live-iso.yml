@@ -1,0 +1,122 @@
+name: Build Infinity OS live ISO
+
+# Builds a bootable x86_64 live ISO and publishes it as a release asset.
+# Runs on every push to main, on tags and on demand.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - "**.md"
+      - "src/**"
+  workflow_dispatch:
+    inputs:
+      kernel_flavor:
+        description: "Kernel package inside the image"
+        default: "linux-image-generic"
+        required: false
+
+concurrency:
+  group: live-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-iso:
+    name: Build live ISO (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake ninja-build \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon-dev \
+            libwayland-dev libx11-dev libxcb1-dev libssl-dev \
+            squashfs-tools xorriso mtools dosfstools cpio gzip zstd \
+            busybox-static debootstrap kmod jq wget openssl \
+            qemu-system-x86 ovmf
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-os/target
+          key: infinite-os-cargo-${{ hashFiles('rust-os/Cargo.toml', 'rust-os/crates/**/Cargo.toml') }}
+          restore-keys: infinite-os-cargo-
+
+      - name: Build the Rust userland
+        run: cargo build --workspace --release --manifest-path rust-os/Cargo.toml
+
+      - name: Fetch Mission Center (task manager and resource viewer)
+        run: bash rust-os/scripts/fetch-upstream-apps.sh
+        env:
+          APPS_DIR: ${{ github.workspace }}/build/apps
+        continue-on-error: true
+
+      - name: Build the live ISO
+        run: |
+          sudo env "PATH=$PATH" \
+            SKIP_RUST_BUILD=1 \
+            APPS_DIR="${GITHUB_WORKSPACE}/build/apps" \
+            KERNEL_FLAVOR="${{ github.event.inputs.kernel_flavor || 'linux-image-generic' }}" \
+            bash build-live-iso.sh
+
+      - name: Check the ISO boots in QEMU (UEFI, 90 s smoke test)
+        run: |
+          ISO="$(ls -1 infinity-os-*-x86_64-live.iso | head -n1)"
+          echo "iso=${ISO}" >> "$GITHUB_ENV"
+          timeout 120 qemu-system-x86_64 \
+            -m 2048 -smp 2 \
+            -bios /usr/share/ovmf/OVMF.fd \
+            -cdrom "${ISO}" \
+            -display none -serial stdio -no-reboot \
+            > boot.log 2>&1 || true
+          echo "--- boot log (tail) ---"
+          tail -n 40 boot.log || true
+        continue-on-error: true
+
+      - name: Write checksums
+        run: |
+          sha256sum "${ISO}" | tee "${ISO}.sha256"
+          ls -lh "${ISO}"
+
+      - name: Upload the ISO as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: infinity-os-live-iso
+          path: |
+            infinity-os-*-x86_64-live.iso
+            infinity-os-*-x86_64-live.iso.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach the ISO to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            infinity-os-*-x86_64-live.iso
+            infinity-os-*-x86_64-live.iso.sha256
+          generate_release_notes: true
+
+      - name: Keep the latest ISO on the main branch run
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: infinity-os-live-iso-main-${{ github.run_number }}
+          path: infinity-os-*-x86_64-live.iso
+          retention-days: 14

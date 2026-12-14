@@ -1,0 +1,29 @@
+/* Infinity OS start menu (wofi). */
+window {
+  background-color: rgba(32, 34, 38, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  color: #eef2f9;
+}
+
+#input {
+  margin: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.07);
+  color: #eef2f9;
+}
+
+#inner-box,
+#outer-box {
+  margin: 6px;
+}
+
+#entry {
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+#entry:selected {
+  background-color: rgba(96, 165, 250, 0.35);
+}

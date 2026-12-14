@@ -6,3 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# ISO build outputs
+*.iso
+*.iso.sha256
+boot.log
+
+# third-party reference clones
+rust-os/vendor/
+rust-os/target/
