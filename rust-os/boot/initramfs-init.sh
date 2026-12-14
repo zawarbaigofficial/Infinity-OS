@@ -25,7 +25,9 @@ mount -t tmpfs tmpfs /dev/shm 2>/dev/null || true
 mount -t tmpfs tmpfs /run 2>/dev/null || true
 
 # Load needed filesystem modules
-for module in squashfs overlay loop zstd nls_base nls_cp437 nls_iso8859-1 usb-storage uas xhci-hcd xhci-pci ahci nvme virtio_blk virtio_pci ext4 vfat exfat; do
+for module in squashfs overlay loop zstd isofs udf sr_mod cdrom \
+  nls_base nls_cp437 nls_iso8859-1 usb-storage uas sd_mod xhci-hcd xhci-pci \
+  ahci nvme virtio_blk virtio_pci ext4 vfat fat exfat; do
   modprobe "$module" 2>/dev/null || true
 done
 
