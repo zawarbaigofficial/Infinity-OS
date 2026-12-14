@@ -125,7 +125,11 @@ jobs:
           if [ -s boot.log ]; then
             echo "=== live boot markers ==="
             grep -aiE 'infinity|Linux version|squashfs|overlay|switching|Kernel panic|not found' boot.log | tail -n 8 || true
-            grep -aiE 'infinity|squashfs|overlay|panic' boot.log | tail -n 6 | sed 's/^/::error::/' || true
+            grep -aiE 'infinity-boot:|infinity-init|infinity-session' boot.log | tail -n 8 \
+              | sed 's/^/::notice::/' || true
+            if grep -aqiE 'kernel panic|live image not found' boot.log; then
+              echo "::error::the ISO did not reach the live root"
+            fi
           else
             echo "no boot.log produced"
           fi

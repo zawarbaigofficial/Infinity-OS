@@ -210,8 +210,12 @@ configure_rootfs() {
   mkdir -p "${ROOTFS}/run/dbus" "${ROOTFS}/var/lib/dbus"
   head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "${ROOTFS}/etc/machine-id"
   cp "${ROOTFS}/etc/machine-id" "${ROOTFS}/var/lib/dbus/machine-id"
-  chroot "${ROOTFS}" getent passwd seatd >/dev/null 2>&1 ||
-    chroot "${ROOTFS}" useradd -r -s /usr/sbin/nologin seatd 2>/dev/null || true
+  for svc_user in messagebus seatd; do
+    chroot "${ROOTFS}" getent passwd "${svc_user}" >/dev/null 2>&1 ||
+      chroot "${ROOTFS}" useradd -r -s /usr/sbin/nologin -d /nonexistent \
+        "${svc_user}" 2>/dev/null || true
+  done
+  chown messagebus:messagebus "${ROOTFS}/var/lib/dbus" 2>/dev/null || true
 
   if ! chroot "${ROOTFS}" id live >/dev/null 2>&1; then
     local groups="" group
