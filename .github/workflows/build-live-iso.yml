@@ -35,7 +35,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
 
-      - name: Install build tools
+      - name: Install build tools and the desktop runtime
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -44,7 +44,9 @@ jobs:
             libwayland-dev libx11-dev libxcb1-dev libssl-dev \
             squashfs-tools xorriso mtools dosfstools cpio gzip zstd \
             busybox-static debootstrap kmod jq wget openssl \
-            qemu-system-x86 ovmf
+            cage labwc waybar wofi seatd dbus dbus-x11 \
+            libgl1-mesa-dri libgtk-3-0t64 libwebkit2gtk-4.1-0 \
+            fonts-dejavu-core qemu-system-x86 ovmf
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -74,7 +76,6 @@ jobs:
           if ! sudo env "PATH=$PATH" \
               SKIP_RUST_BUILD=1 \
               APPS_DIR="${GITHUB_WORKSPACE}/build/apps" \
-              KERNEL_FLAVOR="${{ github.event.inputs.kernel_flavor || 'linux-image-generic' }}" \
               bash -x build-live-iso.sh > iso-build.log 2>&1; then
             echo "--- last 40 log lines ---"
             tail -n 40 iso-build.log || true
@@ -96,11 +97,11 @@ jobs:
             git push || echo "log push failed"
           fi
 
-      - name: Check the ISO boots in QEMU (UEFI, 150 s smoke test)
+      - name: Check the ISO boots in QEMU (UEFI, 100 s smoke test)
         run: |
           ISO="$(ls -1 infinity-os-*-x86_64-live.iso | head -n1)"
           echo "INFINITY_ISO=${ISO}" >> "$GITHUB_ENV"
-          timeout 150 qemu-system-x86_64 \
+          timeout 100 qemu-system-x86_64 \
             -m 2048 -smp 2 \
             -bios /usr/share/ovmf/OVMF.fd \
             -cdrom "${ISO}" \
