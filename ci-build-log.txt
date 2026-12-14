@@ -685,7 +685,7 @@ Get:81 http://archive.ubuntu.com/ubuntu noble/main amd64 libglvnd0 amd64 1.7.0-1
 Get:82 http://archive.ubuntu.com/ubuntu noble/main amd64 libegl1 amd64 1.7.0-1build1 [28.7 kB]
 Get:83 http://archive.ubuntu.com/ubuntu noble/main amd64 libgles2 amd64 1.7.0-1build1 [17.1 kB]
 debconf: delaying package configuration, since apt-utils is not installed
-Fetched 711 MB in 5s (154 MB/s)
+Fetched 711 MB in 11s (67.1 MB/s)
 Selecting previously unselected package libapparmor1:amd64.
 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4845 files and directories currently installed.)
 Preparing to unpack .../00-libapparmor1_4.0.0-beta3-0ubuntu3_amd64.deb ...
@@ -1488,7 +1488,7 @@ Get:273 http://archive.ubuntu.com/ubuntu noble/universe amd64 waybar amd64 0.9.2
 Get:274 http://archive.ubuntu.com/ubuntu noble/universe amd64 wofi amd64 1.4.1-1build2 [68.8 kB]
 Get:275 http://archive.ubuntu.com/ubuntu noble/main amd64 wpasupplicant amd64 2:2.10-21build4 [1470 kB]
 debconf: delaying package configuration, since apt-utils is not installed
-Fetched 103 MB in 7s (15.2 MB/s)
+Fetched 103 MB in 24s (4289 kB/s)
 Selecting previously unselected package libpython3.12-minimal:amd64.
 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 20054 files and directories currently installed.)
 Preparing to unpack .../libpython3.12-minimal_3.12.3-1_amd64.deb ...
@@ -2393,8 +2393,8 @@ Setting up libdw1t64:amd64 (0.190-1.1build4) ...
 Setting up tzdata (2024a-2ubuntu1) ...
 
 Current default time zone: 'Etc/UTC'
-Local time is now:      Mon Dec 14 03:10:53 UTC 2026.
-Universal Time is now:  Mon Dec 14 03:10:53 UTC 2026.
+Local time is now:      Mon Dec 14 03:16:54 UTC 2026.
+Universal Time is now:  Mon Dec 14 03:16:54 UTC 2026.
 Run 'dpkg-reconfigure tzdata' if you wish to change it.
 
 Setting up libcap2-bin (1:2.66-5ubuntu2) ...
@@ -2725,7 +2725,7 @@ Processing triggers for dictionaries-common (1.29.7) ...
 + printf '\033[1;33m[warning]\033[0m %s\n' 'Mission Center not found in /home/runner/work/Infinity-OS/Infinity-OS/build/apps; the image boots without it'
 [1;33m[warning][0m Mission Center not found in /home/runner/work/Infinity-OS/Infinity-OS/build/apps; the image boots without it
 ++ openssl passwd -6 infinity
-+ chroot /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs usermod --password '$6$nvJpgUozkT9JlXrn$tklh11EDdJzo2VS28TBvnGNTbrhNuxRLEpJLQrI3OjdWb3x7uXWUhXtezj0FUJALdBbJyYqzTHVhmGZ0MoCU91' root
++ chroot /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs usermod --password '$6$48gKGxWo2p8xsNUz$gPTofoiN1Xtq0FcsIKzq7s1wCfKUNp5KLjkA/SSS5nse5JflurcFDtkSVDavlJqgUCpO4WxU49ckVcF5/nExJ/' root
 + build_iso
 + unmount_rootfs
 + for fs in dev/pts dev sys proc
@@ -2782,6 +2782,8 @@ Processing triggers for dictionaries-common (1.29.7) ...
 + mount --bind /dev/pts /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/dev/pts
 + mkdir -p /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/etc/initramfs-tools/conf.d
 + cat
++ '[' -f /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/etc/initramfs-tools/initramfs.conf ']'
++ sed -i 's/^COMPRESS=.*/COMPRESS=gzip/' /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/etc/initramfs-tools/initramfs.conf
 + cat
 + local work=/home/runner/work/Infinity-OS/Infinity-OS/build/initramfs-unpacked
 + rm -f /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img
@@ -2795,8 +2797,11 @@ Processing triggers for dictionaries-common (1.29.7) ...
 + rm -rf /home/runner/work/Infinity-OS/Infinity-OS/build/initramfs-unpacked
 + mkdir -p /home/runner/work/Infinity-OS/Infinity-OS/build/initramfs-unpacked
 + cd /home/runner/work/Infinity-OS/Infinity-OS/build/initramfs-unpacked
-+ gzip -dc /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img
++ decompress_initramfs /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img
++ local img=/home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img
++ zstd -t -q /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img
 + cpio -id --quiet
-
-gzip: /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img: not in gzip format
-cpio: premature end of archive
++ xz -t /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img
++ gzip -t /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img
++ cat /home/runner/work/Infinity-OS/Infinity-OS/build/rootfs/tmp/infinity-initramfs.img
+cat: write error: Broken pipe
