@@ -315,10 +315,10 @@ build_initramfs() {
     ln -sf /bin/busybox "${INITRAMFS_DIR}/bin/${applet}"
   done
 
-  local wanted=(squashfs overlay loop zram lz4 zstd sd_mod sr_mod cdrom \
-    usb-storage uas xhci-hcd xhci-pci ehci-hcd ehci-pci ahci nvme nvme-core \
-    virtio_blk virtio_pci virtio_scsi virtio isofs ext4 jbd2 mbcache vfat fat \
-    exfat usbhid hid hid-generic)
+  local wanted=(squashfs overlay loop zram lz4 zstd sd_mod sr_mod cdrom isofs \
+    udf nls_base nls_cp437 nls_iso8859-1 nls_cp850 usb-storage uas xhci-hcd \
+    xhci-pci ehci-hcd ehci-pci ahci nvme nvme-core virtio_blk virtio_pci \
+    virtio_scsi virtio ext4 jbd2 mbcache vfat fat exfat usbhid hid hid-generic)
   local list="${BUILD_DIR}/initramfs-modules.txt"
   : > "${list}"
   local name

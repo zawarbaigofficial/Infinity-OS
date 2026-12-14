@@ -24,10 +24,24 @@ mount -t devpts devpts /dev/pts 2>/dev/null || true
 mount -t tmpfs tmpfs /dev/shm 2>/dev/null || true
 mount -t tmpfs tmpfs /run 2>/dev/null || true
 
-for module in squashfs overlay loop zram lz4 zstd sd_mod sr_mod cdrom \
-  usb-storage uas xhci-hcd xhci-pci ahci nvme virtio_blk virtio_pci ext4 vfat exfat; do
+for module in squashfs overlay loop zram lz4 zstd sd_mod sr_mod cdrom isofs udf \
+  nls_base nls_cp437 nls_iso8859-1 usb-storage uas xhci-hcd xhci-pci ahci nvme \
+  virtio_blk virtio_pci ext4 vfat exfat; do
   modprobe "$module" 2>/dev/null || true
 done
+
+# Mount a boot medium: ISO9660 first, then UDF, then auto detection.
+try_mount() {
+  local dev="$1" err
+  mount -t iso9660 -o ro "$dev" /mnt/iso 2>/dev/null && return 0
+  mount -t udf -o ro "$dev" /mnt/iso 2>/dev/null && return 0
+  if err="$(mount -o ro "$dev" /mnt/iso 2>&1)"; then
+    return 0
+  fi
+  msg "mount ${dev} failed: ${err}"
+  umount /mnt/iso 2>/dev/null || true
+  return 1
+}
 
 mkdir -p /mnt/iso /mnt/ro /mnt/rw /newroot
 
@@ -38,11 +52,12 @@ found=""
 while [ "$tries" -lt 30 ]; do
   for dev in /dev/sr0 /dev/sr1 /dev/sd* /dev/nvme*n* /dev/vd* /dev/mmcblk*p*; do
     [ -b "$dev" ] || continue
-    if mount -o ro "$dev" /mnt/iso 2>/dev/null; then
+    if try_mount "$dev"; then
       if [ -f /mnt/iso/LiveOS/squashfs.img ]; then
         found="$dev"
         break
       fi
+      msg "${dev}: no LiveOS/squashfs.img, contents: $(ls /mnt/iso 2>/dev/null | tr '\n' ' ')"
       umount /mnt/iso 2>/dev/null || true
     fi
   done
