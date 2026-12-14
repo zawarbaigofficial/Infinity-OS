@@ -37,6 +37,15 @@ log() { printf '\033[1;36m[infinity-build]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[warning]\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Report failures as GitHub Actions annotations so CI logs point at the cause.
+report_failure() {
+  local code=$?
+  printf '::error file=build-live-iso.sh,line=%s::%s failed with exit code %s\n' \
+    "${BASH_LINENO[0]:-?}" "${BASH_COMMAND}" "${code}" >&2
+  exit "${code}"
+}
+trap report_failure ERR
+
 check_deps() {
   local missing=() bins=(mksquashfs xorriso cpio gzip git make gcc debootstrap chroot \
     depmod busybox find)
@@ -112,7 +121,16 @@ configure_rootfs() {
   chmod 1777 "${ROOTFS}/tmp"
 
   if ! chroot "${ROOTFS}" id live >/dev/null 2>&1; then
-    chroot "${ROOTFS}" useradd -m -s /bin/bash -G video,input,audio,render,sudo live
+    local groups="" group
+    for group in video input audio render sudo; do
+      if chroot "${ROOTFS}" getent group "${group}" >/dev/null 2>&1; then
+        groups="${groups:+${groups},}${group}"
+      fi
+    done
+    if ! chroot "${ROOTFS}" useradd -m -s /bin/bash ${groups:+-G "${groups}"} live; then
+      warn "useradd with groups failed, retrying without them"
+      chroot "${ROOTFS}" useradd -m -s /bin/bash live
+    fi
     echo 'live:infinity' | chroot "${ROOTFS}" chpasswd
     echo 'live ALL=(ALL) NOPASSWD:ALL' > "${ROOTFS}/etc/sudoers.d/live"
     chmod 0440 "${ROOTFS}/etc/sudoers.d/live"

@@ -69,11 +69,21 @@ jobs:
 
       - name: Build the live ISO
         run: |
-          sudo env "PATH=$PATH" \
-            SKIP_RUST_BUILD=1 \
-            APPS_DIR="${GITHUB_WORKSPACE}/build/apps" \
-            KERNEL_FLAVOR="${{ github.event.inputs.kernel_flavor || 'linux-image-generic' }}" \
-            bash build-live-iso.sh
+          set -o pipefail
+          if ! sudo env "PATH=$PATH" \
+              SKIP_RUST_BUILD=1 \
+              APPS_DIR="${GITHUB_WORKSPACE}/build/apps" \
+              KERNEL_FLAVOR="${{ github.event.inputs.kernel_flavor || 'linux-image-generic' }}" \
+              bash -x build-live-iso.sh > iso-build.log 2>&1; then
+            echo "--- last 40 log lines ---"
+            tail -n 40 iso-build.log || true
+            echo "--- copying the log into annotations so it is visible without a token ---"
+            tail -n 25 iso-build.log | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
+          tail -n 40 iso-build.log
 
       - name: Check the ISO boots in QEMU (UEFI, 90 s smoke test)
         run: |
