@@ -1,0 +1,6 @@
+{
+  "name": "Infinity OS",
+  "description": "Lightweight, fast-booting x64 live-bootable operating system featuring a custom Rust web browser, Rust file manager, developer terminal emulator, secure kernel, and plug-and-play hardware support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
