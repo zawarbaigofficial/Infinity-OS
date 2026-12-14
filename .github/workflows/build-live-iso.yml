@@ -10,6 +10,7 @@ on:
     paths-ignore:
       - "**.md"
       - "src/**"
+      - "ci-build-log.txt"
   workflow_dispatch:
     inputs:
       kernel_flavor:
@@ -77,13 +78,23 @@ jobs:
               bash -x build-live-iso.sh > iso-build.log 2>&1; then
             echo "--- last 40 log lines ---"
             tail -n 40 iso-build.log || true
-            echo "--- copying the log into annotations so it is visible without a token ---"
-            tail -n 25 iso-build.log | while IFS= read -r line; do
-              echo "::error::${line}"
-            done
+            grep -aE '::error|error:|No such file|cannot|failed' iso-build.log \
+              | tail -n 5 | sed 's/^/::error::/' || true
             exit 1
           fi
           tail -n 40 iso-build.log
+
+      - name: Publish the build log (failure only)
+        if: failure()
+        run: |
+          if [ -f iso-build.log ]; then
+            cp iso-build.log ci-build-log.txt
+            git config user.name "infinity-ci"
+            git config user.email "ci@infinity-os.local"
+            git add -f ci-build-log.txt
+            git commit -m "ci: capture ISO build log [skip ci]" || exit 0
+            git push || echo "log push failed"
+          fi
 
       - name: Check the ISO boots in QEMU (UEFI, 90 s smoke test)
         run: |
