@@ -1,0 +1,12 @@
+# Infinity OS: label input devices for libinput.
+# The live ISO has no full udev rule set from a distribution, so this rule
+# runs systemd-udevd's built-in input_id helper. It sets ID_INPUT and the
+# ID_INPUT_KEYBOARD / ID_INPUT_MOUSE / ID_INPUT_TOUCHPAD tags that libinput
+# (labwc) needs to find keyboards, mice and touchpads.
+
+ACTION=="remove", GOTO="infinity_input_end"
+
+SUBSYSTEM=="input", ENV{ID_INPUT}=="", IMPORT{builtin}="input_id"
+SUBSYSTEM=="input", ENV{ID_INPUT}=="", ENV{ID_INPUT}="1"
+
+LABEL="infinity_input_end"

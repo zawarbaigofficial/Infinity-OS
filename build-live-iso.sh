@@ -397,6 +397,12 @@ configure_rootfs() {
   cp "${RUST_DIR}/kernel/infinity_x64.config" "${ROOTFS}/etc/infinity/kernel_x64.config"
   cp "${RUST_DIR}/boot/limine.conf" "${ROOTFS}/etc/infinity/limine.conf"
 
+  # The ISO has no distribution udev rule set. Ship the input_id rule so
+  # libinput (labwc) can find keyboards, mice and touchpads.
+  mkdir -p "${ROOTFS}/etc/udev/rules.d"
+  install -Dm0644 "${RUST_DIR}/boot/60-input-id.rules" \
+    "${ROOTFS}/etc/udev/rules.d/60-input-id.rules"
+
   local home="${ROOTFS}/home/live"
   mkdir -p "${home}/.config/labwc" "${home}/.config/waybar" "${home}/.config/wofi" \
     "${home}/Desktop" "${home}/Documents" "${home}/Downloads" "${home}/Pictures"
