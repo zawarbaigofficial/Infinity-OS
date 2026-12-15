@@ -147,14 +147,26 @@ install_runtime() {
     [ -f "${loader}" ] && install -Dm0755 "${loader}" "${ROOTFS}${loader}"
   done
 
-  local bin
+  local bin path
   for bin in cage labwc waybar wofi seatd dbus-daemon dbus-launch \
     dbus-update-activation-environment; do
-    local path
     path="$(command -v "${bin}" 2>/dev/null || true)"
     [ -n "${path}" ] || { warn "host is missing ${bin}"; continue; }
     install_binary "${path}" "/usr/bin/${bin}"
   done
+
+  # kmod tools: udev-rs /sbin/modprobe loads GPU, input and WiFi drivers
+  # from the rootfs after switch_root. Without modprobe no driver loads.
+  for bin in modprobe insmod rmmod lsmod; do
+    path="$(command -v "${bin}" 2>/dev/null || true)"
+    [ -n "${path}" ] || { warn "host is missing ${bin}"; continue; }
+    install_binary "${path}" "/usr/bin/${bin}"
+  done
+  if [ -x "${ROOTFS}/usr/bin/modprobe" ]; then
+    mkdir -p "${ROOTFS}/usr/sbin" "${ROOTFS}/sbin"
+    ln -sf /usr/bin/modprobe "${ROOTFS}/usr/sbin/modprobe"
+    ln -sf /usr/bin/modprobe "${ROOTFS}/sbin/modprobe"
+  fi
 
   # Data files the desktop needs: icon themes, GTK settings, pixbuf loaders,
   # GL drivers, fonts and terminal data.
@@ -479,9 +491,11 @@ build_initramfs() {
   done
 
   local wanted=(squashfs overlay loop zram lz4 zstd sd_mod sr_mod cdrom isofs \
-    udf nls_base nls_cp437 nls_iso8859-1 nls_cp850 usb-storage uas xhci-hcd \
+    udf nls_base nls_cp437 nls_iso8859-1 nls_utf8 nls_cp850 usb-storage uas xhci-hcd \
     xhci-pci ehci-hcd ehci-pci ahci nvme nvme-core virtio_blk virtio_pci \
-    virtio_scsi virtio ext4 jbd2 mbcache vfat fat exfat usbhid hid hid-generic)
+    virtio_scsi virtio ext4 jbd2 mbcache vfat fat exfat usbhid hid hid-generic \
+    drm drm_kms_helper atkbd psmouse evdev hid_multitouch i2c-hid i2c-hid-acpi \
+    i915 simpledrm virtio-gpu bochs)
   local list="${BUILD_DIR}/initramfs-modules.txt"
   : > "${list}"
   local name
