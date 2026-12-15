@@ -52,6 +52,10 @@ else
 fi
 log "input devices: $(ls /dev/input 2>/dev/null | tr '\n' ' ')"
 log "input names: $(cat /sys/class/input/input*/name 2>/dev/null | tr '\n' ';')"
+log "udev rules: $(ls /usr/lib/udev/rules.d 2>/dev/null | wc -l) files, data: $(ls /run/udev/data 2>/dev/null | wc -l) files"
+if command -v udevadm >/dev/null 2>&1; then
+  log "udev event2: $(udevadm info --query=property --name=/dev/input/event2 2>&1 | grep -E '^(ID_INPUT|DEVNAME|DEVPATH)' | tr '\n' ' ')"
+fi
 log "drm cards: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 
 # D-Bus system bus: needed by Mission Center and other GTK applications.
