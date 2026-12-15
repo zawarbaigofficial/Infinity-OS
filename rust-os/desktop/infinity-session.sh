@@ -1,16 +1,20 @@
 #!/bin/sh
 # Infinity OS live desktop session.
 # Started by infinity-init as PID 1's child. Sets up the display stack and
-# hands the seat to labwc (wlroots compositor), with cage as a fallback.
+# starts labwc (wlroots compositor) with waybar + CrateFiles, with cage as a
+# fallback. The compositor is restarted if it exits.
 
 export HOME=/home/live
 export XDG_RUNTIME_DIR=/run/user/1000
 export XDG_CURRENT_DESKTOP=infinity
+export XDG_SESSION_DESKTOP=infinity
 export XDG_SESSION_TYPE=wayland
 export MOZ_ENABLE_WAYLAND=1
 export GDK_BACKEND=wayland
 export QT_QPA_PLATFORM=wayland
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export XDG_DATA_DIRS=/usr/local/share:/usr/share
+export XDG_CONFIG_DIRS=/etc/xdg
 
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 0700 "$XDG_RUNTIME_DIR"
@@ -32,30 +36,60 @@ else
   export LIBSEAT_BACKEND=noop
 fi
 
+# Keyboard data for xkbcommon (labwc fails without /usr/share/X11/xkb).
+if [ ! -d /usr/share/X11/xkb ]; then
+  log "warning: /usr/share/X11/xkb is missing"
+fi
+
 # Software rendering failsafe for machines without a usable GPU driver.
-if [ "${INFINITY_SOFTWARE_RENDER:-0}" = "1" ]; then
+# Use pixman only when asked (infinity.softgpu=1 or nomodeset) or when no DRM
+# render node exists; otherwise let wlroots try EGL and fall back itself.
+CMDLINE="$(cat /proc/cmdline 2>/dev/null || true)"
+SOFT_RENDER=0
+echo " ${CMDLINE} " | grep -qE ' (infinity\.softgpu=1|nomodeset) ' && SOFT_RENDER=1
+[ "${INFINITY_SOFTWARE_RENDER:-0}" = "1" ] && SOFT_RENDER=1
+if [ "${SOFT_RENDER}" = "1" ] || ! ls /dev/dri/renderD* >/dev/null 2>&1; then
   export WLR_RENDERER=pixman
   export LIBGL_ALWAYS_SOFTWARE=1
+  log "using software rendering (pixman)"
 fi
+export WLR_RENDERER_ALLOW_SOFTWARE=1
 
 if ! id live >/dev/null 2>&1; then
   log "user live is missing, staying as root"
 fi
 
-# Launch helper applications in the background once the compositor is up.
-(
-  sleep 4
-  su -s /bin/sh live -c "cratefiles /home/live" 2>/dev/null || cratefiles /home/live &
-) &
+# Launch one compositor command and restart it if it exits. The status is
+# logged so the serial console (and CI) can see whether the desktop is up.
+run_compositor() {
+  local name="$1"
+  shift
+  local pid rc
+  while :; do
+    log "starting ${name} desktop"
+    "$@" &
+    pid=$!
+    sleep 3
+    if kill -0 "$pid" 2>/dev/null; then
+      log "${name} desktop is running (pid ${pid})"
+      wait "$pid"
+      rc=$?
+    else
+      wait "$pid"
+      rc=$?
+    fi
+    log "${name} exited with status ${rc}; restarting in 1 s"
+    sleep 1
+  done
+}
 
 if command -v labwc >/dev/null 2>&1; then
-  log "starting labwc desktop"
-  exec labwc
+  run_compositor labwc labwc
 fi
 
 log "labwc not found, falling back to cage + CrateFiles"
 if command -v cage >/dev/null 2>&1; then
-  exec cage -s -- cratefiles /home/live
+  run_compositor cage cage -s -- cratefiles /home/live
 fi
 
 log "no compositor available; leaving a shell on the console"

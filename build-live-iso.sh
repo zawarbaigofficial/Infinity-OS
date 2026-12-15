@@ -158,6 +158,11 @@ install_runtime() {
 
   # Data files the desktop needs: icon themes, GTK settings, pixbuf loaders,
   # GL drivers, fonts and terminal data.
+  # xkbcommon needs the XKB keymap data or labwc aborts at startup.
+  copy_dir /usr/share/X11/xkb /usr/share/X11/xkb
+  copy_dir /usr/share/X11/locale /usr/share/X11/locale
+  copy_dir /usr/share/glvnd /usr/share/glvnd
+  copy_dir /usr/share/libinput /usr/share/libinput
   copy_dir /usr/share/labwc /usr/share/labwc
   copy_dir /usr/share/themes /usr/share/themes
   copy_dir /usr/share/dbus-1 /usr/share/dbus-1
@@ -170,12 +175,32 @@ install_runtime() {
   copy_dir /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0 /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0
   copy_dir /usr/lib/x86_64-linux-gnu/gio /usr/lib/x86_64-linux-gnu/gio
   copy_dir /usr/lib/x86_64-linux-gnu/gtk-3.0 /usr/lib/x86_64-linux-gnu/gtk-3.0
+  # EGL / GLES / GBM userspace: wlroots loads these at runtime, not via ldd.
+  local gl lib
+  for gl in /usr/lib/x86_64-linux-gnu/libEGL.so.1 \
+    /usr/lib/x86_64-linux-gnu/libGLESv2.so.2 \
+    /usr/lib/x86_64-linux-gnu/libGL.so.1 \
+    /usr/lib/x86_64-linux-gnu/libgbm.so.1 \
+    /usr/lib/x86_64-linux-gnu/libglapi.so.0 \
+    /usr/lib/x86_64-linux-gnu/libvulkan.so.1; do
+    [ -f "${gl}" ] || continue
+    target="${ROOTFS}${gl}"
+    if [ ! -f "${target}" ]; then
+      mkdir -p "$(dirname "${target}")"
+      cp -L "${gl}" "${target}"
+    fi
+    copy_lib_tree "${gl}"
+  done
+
   local dri
   for dri in /usr/lib/x86_64-linux-gnu/dri/swrast_dri.so \
     /usr/lib/x86_64-linux-gnu/dri/kms_swrast_dri.so \
     /usr/lib/x86_64-linux-gnu/dri/i915_dri.so \
     /usr/lib/x86_64-linux-gnu/dri/radeonsi_dri.so \
-    /usr/lib/x86_64-linux-gnu/dri/virtio_gpu_dri.so; do
+    /usr/lib/x86_64-linux-gnu/dri/amdgpu_dri.so \
+    /usr/lib/x86_64-linux-gnu/dri/virtio_gpu_dri.so \
+    /usr/lib/x86_64-linux-gnu/dri/vmwgfx_dri.so \
+    /usr/lib/x86_64-linux-gnu/dri/bochs_dri.so; do
     [ -f "${dri}" ] || continue
     install -Dm0644 "${dri}" "${ROOTFS}${dri}"
     copy_lib_tree "${dri}"
@@ -359,7 +384,17 @@ configure_rootfs() {
   cp "${RUST_DIR}/desktop/waybar/style.css" "${home}/.config/waybar/style.css"
   cp "${RUST_DIR}/desktop/wofi/config" "${home}/.config/wofi/config"
   cp "${RUST_DIR}/desktop/wofi/style.css" "${home}/.config/wofi/style.css"
-  printf 'waybar >/dev/null 2>&1 &\n' > "${home}/.config/labwc/autostart"
+  # labwc runs autostart with WAYLAND_DISPLAY set, so GUI apps start only
+  # once the compositor is really up.
+  cat > "${home}/.config/labwc/autostart" <<'EOF'
+waybar >/dev/null 2>&1 &
+cratefiles /home/live >/dev/null 2>&1 &
+EOF
+  chmod 0755 "${home}/.config/labwc/autostart"
+
+  # The desktop cannot start without the XKB keymap data.
+  [ -d "${ROOTFS}/usr/share/X11/xkb/rules" ] ||
+    die "xkb keymap data missing from the rootfs (/usr/share/X11/xkb); install xkb-data"
   chown -R 1000:1000 "${home}" 2>/dev/null || true
 
   mkdir -p "${ROOTFS}/usr/share/wayland-sessions" "${ROOTFS}/usr/share/applications"
