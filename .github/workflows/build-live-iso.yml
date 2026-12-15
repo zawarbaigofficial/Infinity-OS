@@ -118,6 +118,7 @@ jobs:
             -m 3072 -smp 2 \
             -bios /usr/share/ovmf/OVMF.fd \
             -cdrom "${ISO}" \
+            -device qemu-xhci -device usb-kbd -device usb-tablet \
             -display none -serial stdio -no-reboot \
             > boot.log 2>&1 || true
           echo "--- boot log (tail) ---"

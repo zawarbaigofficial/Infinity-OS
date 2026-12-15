@@ -494,8 +494,8 @@ build_initramfs() {
     udf nls_base nls_cp437 nls_iso8859-1 nls_utf8 nls_cp850 usb-storage uas xhci-hcd \
     xhci-pci ehci-hcd ehci-pci ahci nvme nvme-core virtio_blk virtio_pci \
     virtio_scsi virtio ext4 jbd2 mbcache vfat fat exfat usbhid hid hid-generic \
-    drm drm_kms_helper atkbd psmouse evdev hid_multitouch i2c-hid i2c-hid-acpi \
-    i915 simpledrm virtio-gpu bochs)
+    drm drm_kms_helper serio i8042 atkbd psmouse evdev hid_multitouch \
+    i2c-hid i2c-hid-acpi i915 simpledrm virtio-gpu bochs)
   local list="${BUILD_DIR}/initramfs-modules.txt"
   : > "${list}"
   local name
