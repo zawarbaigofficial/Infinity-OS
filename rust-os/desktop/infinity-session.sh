@@ -36,14 +36,23 @@ export WLR_XWAYLAND=
 # database is populated by systemd-udevd.
 mkdir -p /run/udev
 if [ -x /usr/lib/systemd/systemd-udevd ]; then
-  /usr/lib/systemd/systemd-udevd --daemon 2>/dev/null || log "udevd start failed"
+  /usr/lib/systemd/systemd-udevd --daemon 2>/tmp/udevd.err || log "udevd start failed"
+  sleep 1
   if command -v udevadm >/dev/null 2>&1; then
-    udevadm trigger --action=add 2>/dev/null || true
-    udevadm settle --timeout=15 2>/dev/null || true
+    udevadm trigger --action=add 2>>/tmp/udevd.err || true
+    udevadm settle --timeout=15 2>>/tmp/udevd.err || true
+  else
+    log "warning: udevadm is missing"
+  fi
+  if [ -s /tmp/udevd.err ]; then
+    while IFS= read -r line; do log "udevd: $line"; done < /tmp/udevd.err
   fi
 else
   log "warning: systemd-udevd is missing"
 fi
+log "input devices: $(ls /dev/input 2>/dev/null | tr '\n' ' ')"
+log "input names: $(cat /sys/class/input/input*/name 2>/dev/null | tr '\n' ';')"
+log "drm cards: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 
 # D-Bus system bus: needed by Mission Center and other GTK applications.
 mkdir -p /run/dbus
