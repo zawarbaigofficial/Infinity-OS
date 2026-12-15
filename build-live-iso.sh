@@ -439,7 +439,7 @@ build_initramfs() {
   cp -L "${busybox}" "${INITRAMFS_DIR}/bin/busybox"
   local applet
   for applet in sh mount umount mkdir modprobe insmod sleep switch_root cat ls \
-    dmesg echo lsmod blkid losetup tr head; do
+    dmesg echo lsmod blkid losetup tr head find; do
     ln -sf /bin/busybox "${INITRAMFS_DIR}/bin/${applet}"
   done
 
