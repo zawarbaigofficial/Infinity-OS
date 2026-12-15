@@ -47,7 +47,7 @@ jobs:
             squashfs-tools xorriso mtools dosfstools cpio gzip zstd \
             busybox-static debootstrap kmod jq wget curl openssl \
             linux-firmware dpkg \
-            cage labwc waybar wofi seatd dbus dbus-x11 xkb-data \
+            cage labwc waybar wofi seatd dbus dbus-x11 xkb-data udev \
             libgl1-mesa-dri libgl1-mesa-dri libegl1 libgles2 libgbm1 \
             libgtk-3-0t64 libwebkit2gtk-4.1-0 \
             fonts-dejavu-core qemu-system-x86 ovmf; do

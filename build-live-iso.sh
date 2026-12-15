@@ -168,6 +168,15 @@ install_runtime() {
     ln -sf /usr/bin/modprobe "${ROOTFS}/sbin/modprobe"
   fi
 
+  # udev: libinput (labwc input) and DRM need the udev database, so the ISO
+  # must run systemd-udevd. Copy the daemon, udevadm and the udev rules.
+  for bin in /usr/lib/systemd/systemd-udevd /usr/bin/udevadm; do
+    [ -x "${bin}" ] || { warn "host is missing ${bin}"; continue; }
+    install_binary "${bin}" "${bin}"
+  done
+  copy_dir /usr/lib/udev/rules.d /usr/lib/udev/rules.d
+  copy_dir /etc/udev /etc/udev
+
   # Data files the desktop needs: icon themes, GTK settings, pixbuf loaders,
   # GL drivers, fonts and terminal data.
   # xkbcommon needs the XKB keymap data or labwc aborts at startup.

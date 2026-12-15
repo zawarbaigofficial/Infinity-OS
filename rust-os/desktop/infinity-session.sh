@@ -32,6 +32,19 @@ export INFINITY_SESSION_LOG=1
 # create the Xwayland server, so turn Xwayland off.
 export WLR_XWAYLAND=
 
+# udev: libinput (labwc input) and DRM only list devices when the udev
+# database is populated by systemd-udevd.
+mkdir -p /run/udev
+if [ -x /usr/lib/systemd/systemd-udevd ]; then
+  /usr/lib/systemd/systemd-udevd --daemon 2>/dev/null || log "udevd start failed"
+  if command -v udevadm >/dev/null 2>&1; then
+    udevadm trigger --action=add 2>/dev/null || true
+    udevadm settle --timeout=15 2>/dev/null || true
+  fi
+else
+  log "warning: systemd-udevd is missing"
+fi
+
 # D-Bus system bus: needed by Mission Center and other GTK applications.
 mkdir -p /run/dbus
 if [ ! -S /run/dbus/system_bus_socket ]; then
