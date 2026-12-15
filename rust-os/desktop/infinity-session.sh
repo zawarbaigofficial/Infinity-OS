@@ -28,6 +28,10 @@ log() {
 # labwc and apps started from it also get serial logs for CI.
 export INFINITY_SESSION_LOG=1
 
+# The ISO has no Xwayland binary. labwc exits with status 1 when it cannot
+# create the Xwayland server, so turn Xwayland off.
+export WLR_XWAYLAND=
+
 # D-Bus system bus: needed by Mission Center and other GTK applications.
 mkdir -p /run/dbus
 if [ ! -S /run/dbus/system_bus_socket ]; then
@@ -95,6 +99,7 @@ run_compositor() {
 if command -v labwc >/dev/null 2>&1; then
   run_compositor labwc labwc
 fi
+
 
 log "labwc not found, falling back to cage + CrateFiles"
 if command -v cage >/dev/null 2>&1; then
