@@ -19,7 +19,14 @@ export XDG_CONFIG_DIRS=/etc/xdg
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 0700 "$XDG_RUNTIME_DIR"
 
-log() { echo "infinity-session: $*"; }
+# Log to the console and also to ttyS0, so QEMU and CI see the desktop log.
+log() {
+  echo "infinity-session: $*"
+  echo "infinity-session: $*" >> /dev/ttyS0 2>/dev/null || true
+}
+
+# labwc and apps started from it also get serial logs for CI.
+export INFINITY_SESSION_LOG=1
 
 # D-Bus system bus: needed by Mission Center and other GTK applications.
 mkdir -p /run/dbus
@@ -67,7 +74,9 @@ run_compositor() {
   local pid rc
   while :; do
     log "starting ${name} desktop"
-    "$@" &
+    # Pipe the compositor output through log() so errors reach the console
+    # and the serial port (CI).
+    "$@" 2>&1 | while IFS= read -r line; do log "$line"; done &
     pid=$!
     sleep 3
     if kill -0 "$pid" 2>/dev/null; then

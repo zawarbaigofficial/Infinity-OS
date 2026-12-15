@@ -2,10 +2,21 @@ use nix::mount::{mount, MsFlags};
 use nix::sys::wait::{waitpid, WaitPidFlag};
 use nix::unistd::Pid;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// Print to the console and also to the serial port (ttyS0), so QEMU and
+/// CI can see the userspace boot log.
+fn log_line(msg: &str) {
+    println!("{}", msg);
+    let _ = std::io::stdout().flush();
+    if let Ok(mut serial) = fs::OpenOptions::new().append(true).open("/dev/ttyS0") {
+        let _ = writeln!(serial, "{}", msg);
+    }
+}
 
 fn ensure_dir(path: &str) {
     if !Path::new(path).exists() {
@@ -27,7 +38,7 @@ fn mount_pseudo_filesystems() {
     for (src, target, fstype, flags) in mounts {
         ensure_dir(target);
         if let Err(err) = mount(Some(*src), *target, Some(*fstype), *flags, None::<&str>) {
-            eprintln!("infinity-init: mount {} -> {} skipped/err: {}", src, target, err);
+            log_line(&format!("infinity-init: mount {} -> {} skipped/err: {}", src, target, err));
         }
     }
 }
@@ -40,13 +51,13 @@ fn configure_zram_overlay() {
 
 fn spawn_service(bin: &str, args: &[&str]) -> Option<Child> {
     if !Path::new(bin).exists() {
-        eprintln!("infinity-init: binary not found: {}", bin);
+        log_line(&format!("infinity-init: binary not found: {}", bin));
         return None;
     }
     match Command::new(bin).args(args).spawn() {
         Ok(child) => Some(child),
         Err(err) => {
-            eprintln!("infinity-init: failed to spawn {}: {}", bin, err);
+            log_line(&format!("infinity-init: failed to spawn {}: {}", bin, err));
             None
         }
     }
@@ -63,7 +74,7 @@ fn reap_zombies() {
 
 fn main() {
     let t0 = Instant::now();
-    println!("infinity-init 1.4.0: starting x86_64 live environment");
+    log_line("infinity-init 1.4.0: starting x86_64 live environment");
 
     mount_pseudo_filesystems();
     configure_zram_overlay();
@@ -79,10 +90,10 @@ fn main() {
     // Launch Wayland desktop compositor (e.g. labwc / cage / smithay shell)
     let _compositor = spawn_service("/usr/bin/infinity-session", &[]);
 
-    println!(
+    log_line(&format!(
         "infinity-init: userspace ready in {} ms",
         t0.elapsed().as_millis()
-    );
+    ));
 
     // PID 1 zombie-reaping loop
     loop {

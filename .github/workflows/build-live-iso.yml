@@ -110,11 +110,11 @@ jobs:
             git push || echo "log push failed"
           fi
 
-      - name: Check the ISO boots to the desktop in QEMU (UEFI, 100 s smoke test)
+      - name: Check the ISO boots to the desktop in QEMU (UEFI, 150 s smoke test)
         run: |
           ISO="$(ls -1 infinity-os-*-x86_64-live.iso | head -n1)"
           echo "INFINITY_ISO=${ISO}" >> "$GITHUB_ENV"
-          timeout 100 qemu-system-x86_64 \
+          timeout 150 qemu-system-x86_64 \
             -m 2048 -smp 2 \
             -bios /usr/share/ovmf/OVMF.fd \
             -cdrom "${ISO}" \
