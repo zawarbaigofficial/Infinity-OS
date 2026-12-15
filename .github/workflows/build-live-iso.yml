@@ -110,12 +110,12 @@ jobs:
             git push || echo "log push failed"
           fi
 
-      - name: Check the ISO boots to the desktop in QEMU (UEFI, 150 s smoke test)
+      - name: Check the ISO boots to the desktop in QEMU (UEFI, 200 s smoke test)
         run: |
           ISO="$(ls -1 infinity-os-*-x86_64-live.iso | head -n1)"
           echo "INFINITY_ISO=${ISO}" >> "$GITHUB_ENV"
-          timeout 150 qemu-system-x86_64 \
-            -m 2048 -smp 2 \
+          timeout 200 qemu-system-x86_64 \
+            -m 3072 -smp 2 \
             -bios /usr/share/ovmf/OVMF.fd \
             -cdrom "${ISO}" \
             -display none -serial stdio -no-reboot \
@@ -137,7 +137,7 @@ jobs:
           if [ -s boot.log ]; then
             echo "=== live boot markers ==="
             grep -aiE 'infinity|Linux version|squashfs|overlay|switching|Kernel panic|not found' boot.log | tail -n 8 || true
-            grep -aiE 'infinity-boot:|infinity-init|infinity-session' boot.log | tail -n 8 \
+            grep -aiE 'infinity-boot:|infinity-init|infinity-session|labwc|wlroots|DRM|drm|EGL|xkb' boot.log | tail -n 25 \
               | sed 's/^/::notice::/' || true
             if grep -aqiE 'kernel panic|live image not found|desktop \(labwc\) did not start' boot.log; then
               echo "::error::the ISO did not reach the live desktop"

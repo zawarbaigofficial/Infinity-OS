@@ -74,19 +74,19 @@ run_compositor() {
   local pid rc
   while :; do
     log "starting ${name} desktop"
-    # Pipe the compositor output through log() so errors reach the console
-    # and the serial port (CI).
-    "$@" 2>&1 | while IFS= read -r line; do log "$line"; done &
+    # Capture the compositor output and exit status; on exit send its log to
+    # the console and the serial port (CI).
+    logfile="/tmp/infinity-${name}.log"
+    : > "$logfile"
+    "$@" >> "$logfile" 2>&1 &
     pid=$!
-    sleep 3
+    sleep 5
     if kill -0 "$pid" 2>/dev/null; then
       log "${name} desktop is running (pid ${pid})"
-      wait "$pid"
-      rc=$?
-    else
-      wait "$pid"
-      rc=$?
     fi
+    wait "$pid"
+    rc=$?
+    while IFS= read -r line; do log "${name}: $line"; done < "$logfile"
     log "${name} exited with status ${rc}; restarting in 1 s"
     sleep 1
   done
