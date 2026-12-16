@@ -58,17 +58,6 @@ jobs:
             command -v "$tool" >/dev/null || echo "::warning::tool $tool is missing"
           done
 
-      - name: Install Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Build the Infinity OS web desktop
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
-          ls -la dist | head -n 20
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -146,8 +135,8 @@ jobs:
             echo "::error::labwc exited during the boot test"
             exit 1
           fi
-          if ! grep -aq 'infinity-desktop: kiosk window ready' boot.log; then
-            echo "::error::the Infinity OS desktop shell (kiosk window) did not start in QEMU"
+          if ! grep -aq 'infinity-desktop: native desktop ready' boot.log; then
+            echo "::error::the Infinity OS desktop shell did not start in QEMU"
             grep -a 'infinity-desktop:' boot.log | tail -n 5 || true
             exit 1
           fi

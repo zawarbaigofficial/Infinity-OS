@@ -202,17 +202,6 @@ install_runtime() {
   copy_dir /usr/lib/x86_64-linux-gnu/gio /usr/lib/x86_64-linux-gnu/gio
   copy_dir /usr/lib/x86_64-linux-gnu/gtk-3.0 /usr/lib/x86_64-linux-gnu/gtk-3.0
   copy_dir /usr/share/gtk-3.0 /usr/share/gtk-3.0
-  # WebKitGTK (used by the infinity-desktop shell) needs its helper
-  # processes and data files, not only the shared libraries.
-  local wk
-  for wk in /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1 \
-    /usr/lib/x86_64-linux-gnu/webkit2gtk-4.0 \
-    /usr/lib/x86_64-linux-gnu/webkitgtk-6.0 \
-    /usr/share/webkitgtk-4.1 /usr/share/webkitgtk-6.0 \
-    /usr/share/webkit2gtk-4.1; do
-    [ -d "${wk}" ] || continue
-    copy_dir "${wk}" "${wk}"
-  done
   # EGL / GLES / GBM userspace: wlroots loads these at runtime, not via ldd.
   local gl lib
   for gl in /usr/lib/x86_64-linux-gnu/libEGL.so.1 \
@@ -432,13 +421,10 @@ configure_rootfs() {
   # labwc runs autostart with WAYLAND_DISPLAY set, so GUI apps start only
   # once the compositor is really up.
   cat > "${home}/.config/labwc/autostart" <<'EOF'
-# Infinity OS desktop shell: the full GUI from index.html + src, fullscreen.
-infinity-desktop /opt/infinity-desktop/www >/tmp/infinity-desktop.log 2>&1 < /dev/null &
+# Native Rust desktop shell: wallpaper, top bar, desktop icons, dock.
+infinity-desktop >/tmp/infinity-desktop.log 2>&1 < /dev/null &
 # Also show its early output on the serial console for CI logs.
 ( sleep 6; cat /tmp/infinity-desktop.log > /dev/ttyS0 2>/dev/null || true ) &
-# Native taskbar and file manager stay available behind the desktop shell.
-waybar >/dev/null 2>&1 &
-cratefiles /home/live >/dev/null 2>&1 &
 EOF
   chmod 0755 "${home}/.config/labwc/autostart"
 
@@ -484,18 +470,8 @@ install_apps() {
   install_binary "${bin}/cratefiles" "/usr/bin/cratefiles"
   install_binary "${bin}/forgeterm" "/usr/bin/forgeterm"
   install_binary "${bin}/horizon-browser" "/usr/bin/horizon-browser"
-  # The Infinity OS web desktop (index.html + src, built with Vite) runs as a
-  # fullscreen kiosk window and is the live desktop shell.
+  # Native Rust desktop shell (egui/eframe): wallpaper, top bar, icons, dock.
   install_binary "${bin}/infinity-desktop" "/usr/bin/infinity-desktop"
-  local dist="${ROOT_DIR}/dist"
-  if [ -f "${dist}/index.html" ]; then
-    log "including the Infinity OS web desktop (dist)"
-    rm -rf "${ROOTFS}/opt/infinity-desktop"
-    mkdir -p "${ROOTFS}/opt/infinity-desktop"
-    cp -a "${dist}" "${ROOTFS}/opt/infinity-desktop/www"
-  else
-    die "web desktop build is missing (${dist}/index.html); run npm install && npm run build"
-  fi
   install -Dm0755 "${RUST_DIR}/desktop/infinity-session.sh" "${ROOTFS}/usr/bin/infinity-session"
 
   local mc="${APPS_DIR}/mission-center"

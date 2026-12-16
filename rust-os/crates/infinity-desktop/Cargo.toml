@@ -5,5 +5,5 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-tao = "0.30"
-wry = "0.47"
+eframe = "0.29"
+libc = "0.2"
