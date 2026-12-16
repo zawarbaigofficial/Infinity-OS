@@ -131,6 +131,10 @@ jobs:
             echo "::error::the desktop logged an xkbcommon or EGL startup error"
             exit 1
           fi
+          if grep -aqE 'infinity-session: labwc exited with status' boot.log; then
+            echo "::error::labwc exited during the boot test"
+            exit 1
+          fi
 
       - name: Report the boot log
         if: always()

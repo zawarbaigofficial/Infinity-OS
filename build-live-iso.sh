@@ -183,6 +183,9 @@ install_runtime() {
   copy_dir /usr/share/X11/xkb /usr/share/X11/xkb
   copy_dir /usr/share/X11/locale /usr/share/X11/locale
   copy_dir /usr/share/glvnd /usr/share/glvnd
+  # glvnd loads the EGL driver from /usr/share/egl/egl_vendor.d. Without it
+  # EGL reports "EGL_EXT_platform_base not supported".
+  copy_dir /usr/share/egl /usr/share/egl
   copy_dir /usr/share/libinput /usr/share/libinput
   copy_dir /usr/share/labwc /usr/share/labwc
   copy_dir /usr/share/themes /usr/share/themes
@@ -199,6 +202,7 @@ install_runtime() {
   # EGL / GLES / GBM userspace: wlroots loads these at runtime, not via ldd.
   local gl lib
   for gl in /usr/lib/x86_64-linux-gnu/libEGL.so.1 \
+    /usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0 \
     /usr/lib/x86_64-linux-gnu/libGLESv2.so.2 \
     /usr/lib/x86_64-linux-gnu/libGL.so.1 \
     /usr/lib/x86_64-linux-gnu/libgbm.so.1 \

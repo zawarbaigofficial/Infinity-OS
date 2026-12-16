@@ -78,19 +78,19 @@ if [ ! -d /usr/share/X11/xkb ]; then
   log "warning: /usr/share/X11/xkb is missing"
 fi
 
-# Software rendering failsafe for machines without a usable GPU driver.
-# Use pixman only when asked (infinity.softgpu=1 or nomodeset) or when no DRM
-# render node exists; otherwise let wlroots try EGL and fall back itself.
+# Renderer: the pixman software renderer works on every GPU, including
+# machines where EGL cannot create a context. Only use the GL renderer when
+# the kernel command line asks for it with infinity.gl=1.
 CMDLINE="$(cat /proc/cmdline 2>/dev/null || true)"
-SOFT_RENDER=0
-echo " ${CMDLINE} " | grep -qE ' (infinity\.softgpu=1|nomodeset) ' && SOFT_RENDER=1
-[ "${INFINITY_SOFTWARE_RENDER:-0}" = "1" ] && SOFT_RENDER=1
-if [ "${SOFT_RENDER}" = "1" ] || ! ls /dev/dri/renderD* >/dev/null 2>&1; then
+if echo " ${CMDLINE} " | grep -qE ' infinity\.gl=1 '; then
+  export WLR_RENDERER_ALLOW_SOFTWARE=1
+  log "using GL rendering (infinity.gl=1)"
+else
   export WLR_RENDERER=pixman
   export LIBGL_ALWAYS_SOFTWARE=1
+  export WLR_RENDERER_ALLOW_SOFTWARE=1
   log "using software rendering (pixman)"
 fi
-export WLR_RENDERER_ALLOW_SOFTWARE=1
 
 if ! id live >/dev/null 2>&1; then
   log "user live is missing, staying as root"
