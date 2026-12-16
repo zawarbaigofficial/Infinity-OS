@@ -1,9 +1,0 @@
-[package]
-name = "forgeterm"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]
-eframe = "0.29"
-portable-pty = "0.8"

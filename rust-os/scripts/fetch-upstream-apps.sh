@@ -4,9 +4,10 @@
 #  * Mission Center (task manager + resource viewer) — GitLab, GTK4/libadwaita.
 #    The official portable AppImage is extracted, so the build machine needs no
 #    GTK 4.22 toolchain.
-#  * rustyfiles (file manager) — GitHub. Upstream targets Windows and macOS
-#    (Win32/COM + GPUI), so it is cloned for reference only; the image uses the
-#    Infinity OS CrateFiles crate, which follows the same model.
+#  * Infinity File Manager — built from the upstream Rust + Slint repository:
+#    https://github.com/zawarbaigofficial/Infinity-File-Manager
+#  * Brave Browser — extracted from the official Debian package. Brave is the
+#    default web browser in the live image.
 
 set -euo pipefail
 
@@ -74,22 +75,101 @@ fetch_mission_center() {
   rm -rf "${work}" "${appimage}"
 }
 
-fetch_rustyfiles_reference() {
-  local dest="${ROOT_DIR}/rust-os/vendor/rustyfiles"
-  if [ -d "${dest}/.git" ]; then
-    log "rustyfiles reference clone already present"
+fetch_infinity_file_manager() {
+  local dest="${APPS_DIR}/infinity-file-manager"
+  local src="${APPS_DIR}/src/infinity-file-manager"
+  if [ -x "${dest}/infinity-file-manager" ]; then
+    log "Infinity File Manager already built"
     return 0
   fi
-  mkdir -p "$(dirname "${dest}")"
-  log "cloning rustyfiles for reference (not built: Windows/macOS only)"
-  git clone --depth 1 --filter=blob:none --sparse \
-    https://github.com/gelenmedya/rustyfiles.git "${dest}" >/dev/null 2>&1 || {
-    log "rustyfiles clone failed; continuing"
+
+  local repo="https://github.com/zawarbaigofficial/Infinity-File-Manager.git"
+  rm -rf "${src}"
+  mkdir -p "${APPS_DIR}/src"
+  log "cloning Infinity File Manager from GitHub"
+  if ! git clone --depth 1 "${repo}" "${src}"; then
+    log "clone failed; skipping Infinity File Manager"
     return 0
-  }
-  ( cd "${dest}" && git sparse-checkout set crates/rf-core README.md >/dev/null 2>&1 ) || true
+  fi
+
+  local target="${APPS_DIR}/infinity-file-manager-target"
+  log "building Infinity File Manager (Rust + Slint)"
+  if ! ( cd "${src}" && CARGO_TARGET_DIR="${target}" cargo build --release ); then
+    log "Infinity File Manager build failed; skipping"
+    return 0
+  fi
+
+  mkdir -p "${dest}"
+  local bin="${target}/release/infinity-file-manager"
+  if [ ! -x "${bin}" ]; then
+    log "built binary not found; skipping Infinity File Manager"
+    return 0
+  fi
+  cp "${bin}" "${dest}/infinity-file-manager"
+  chmod 0755 "${dest}/infinity-file-manager"
+  if [ -f "${src}/Icon/icon.png" ]; then
+    cp "${src}/Icon/icon.png" "${dest}/icon.png"
+  fi
+  log "Infinity File Manager ready in ${dest}"
+}
+
+fetch_brave() {
+  local dest="${APPS_DIR}/brave"
+  if [ -x "${dest}/opt/brave.com/brave/brave" ]; then
+    log "Brave Browser already present"
+    return 0
+  fi
+
+  local base="https://brave-browser-apt-release.s3.brave.com"
+  local packages="${APPS_DIR}/brave-Packages"
+  mkdir -p "${APPS_DIR}"
+  log "looking up the Brave Browser Debian package"
+  if ! curl -fsSL --retry 3 --retry-delay 2 -o "${packages}" \
+      "${base}/dists/stable/main/binary-amd64/Packages"; then
+    log "cannot read the Brave package index; skipping Brave Browser"
+    return 0
+  fi
+  local filename
+  filename="$(awk '/^Package: brave-browser$/{p=1} p&&/^Filename:/{print $2; exit}' "${packages}")"
+  rm -f "${packages}"
+  if [ -z "${filename}" ]; then
+    log "no brave-browser package in the Brave index; skipping Brave Browser"
+    return 0
+  fi
+
+  local deb="${APPS_DIR}/brave-browser.deb"
+  local work="${APPS_DIR}/brave-extract"
+  log "downloading ${base}/${filename}"
+  if ! curl -fL --retry 3 --retry-delay 2 -o "${deb}" "${base}/${filename}"; then
+    log "Brave download failed; skipping Brave Browser"
+    return 0
+  fi
+
+  rm -rf "${work}" "${dest}"
+  mkdir -p "${work}"
+  if ! dpkg-deb -x "${deb}" "${work}"; then
+    log "cannot unpack the Brave package; skipping Brave Browser"
+    rm -rf "${work}" "${deb}"
+    return 0
+  fi
+  mkdir -p "${dest}"
+  if [ -d "${work}/opt/brave.com" ]; then
+    cp -a "${work}/opt" "${dest}/"
+  fi
+  if [ -d "${work}/usr/share" ]; then
+    mkdir -p "${dest}/usr"
+    cp -a "${work}/usr/share" "${dest}/usr/"
+  fi
+  rm -rf "${work}" "${deb}"
+  if [ -x "${dest}/opt/brave.com/brave/brave" ]; then
+    log "Brave Browser ready in ${dest}"
+  else
+    log "unexpected Brave package layout; skipping Brave Browser"
+    rm -rf "${dest}"
+  fi
 }
 
 fetch_mission_center
-fetch_rustyfiles_reference
+fetch_infinity_file_manager
+fetch_brave
 log "done"

@@ -2,9 +2,7 @@
 members = [
   "crates/infinity-init",
   "crates/udev-rs",
-  "crates/cratefiles",
-  "crates/horizon-browser",
-  "crates/forgeterm",
+  "crates/egui_term",
   "crates/infinity-desktop",
 ]
 resolver = "2"

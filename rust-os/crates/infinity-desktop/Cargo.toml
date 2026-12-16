@@ -6,4 +6,6 @@ license.workspace = true
 
 [dependencies]
 eframe = "0.29"
+egui_extras = { version = "0.29", features = ["image"] }
+egui_term = { path = "../egui_term" }
 libc = "0.2"

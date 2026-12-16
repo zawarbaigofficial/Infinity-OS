@@ -1,8 +1,0 @@
-show=drun
-width=620
-height=460
-prompt=Search apps
-insensitive=true
-allow_images=true
-image_size=28
-term=forgeterm

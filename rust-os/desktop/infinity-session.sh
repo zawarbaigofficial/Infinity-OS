@@ -1,8 +1,9 @@
 #!/bin/sh
 # Infinity OS live desktop session.
-# Started by infinity-init as PID 1's child. Sets up the display stack and
-# starts labwc (wlroots compositor) with waybar + CrateFiles, with cage as a
-# fallback. The compositor is restarted if it exits.
+# Started by infinity-init as PID 1's child. Sets up the display stack,
+# NetworkManager and starts labwc (wlroots compositor). The native Rust
+# desktop shell (infinity-desktop) is started by labwc autostart. cage is the
+# fallback if labwc is missing. The compositor is restarted if it exits.
 
 export HOME=/home/live
 export XDG_RUNTIME_DIR=/run/user/1000
@@ -12,6 +13,9 @@ export XDG_SESSION_TYPE=wayland
 export MOZ_ENABLE_WAYLAND=1
 export GDK_BACKEND=wayland
 export QT_QPA_PLATFORM=wayland
+export TERM=xterm-256color
+export SHELL=/bin/bash
+export BROWSER=brave-browser
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export XDG_DATA_DIRS=/usr/local/share:/usr/share
 export XDG_CONFIG_DIRS=/etc/xdg
@@ -58,10 +62,22 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 log "drm cards: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 
-# D-Bus system bus: needed by Mission Center and other GTK applications.
+# D-Bus system bus: needed by NetworkManager, Mission Center and other apps.
 mkdir -p /run/dbus
 if [ ! -S /run/dbus/system_bus_socket ]; then
   dbus-daemon --system --fork 2>/dev/null || log "system bus start failed"
+fi
+
+# NetworkManager provides Wi-Fi / network connections to the desktop Wi-Fi
+# panel (nmcli) and Brave/other apps. It runs after udev has populated devices.
+mkdir -p /run/NetworkManager /var/lib/NetworkManager /run/wpa_supplicant /etc/NetworkManager/system-connections
+if command -v NetworkManager >/dev/null 2>&1; then
+  : > /tmp/NetworkManager.log
+  NetworkManager --no-daemon >/tmp/NetworkManager.log 2>&1 &
+  sleep 1
+  log "NetworkManager started"
+else
+  log "warning: NetworkManager is missing"
 fi
 
 # seatd gives the compositor access to input and DRM devices.
@@ -127,9 +143,9 @@ if command -v labwc >/dev/null 2>&1; then
 fi
 
 
-log "labwc not found, falling back to cage + CrateFiles"
+log "labwc not found, falling back to cage + infinity-desktop"
 if command -v cage >/dev/null 2>&1; then
-  run_compositor cage cage -s -- cratefiles /home/live
+  run_compositor cage cage -s -- infinity-desktop
 fi
 
 log "no compositor available; leaving a shell on the console"

@@ -296,7 +296,7 @@ mount -t overlay overlay \
   die "cannot mount overlay root"
 
 # /sbin/init is infinity-init (PID 1). It starts /usr/bin/infinity-session,
-# which starts labwc + waybar + CrateFiles (Infinity DE) directly. Do not fall
+# which starts labwc + infinity-desktop (Infinity OS desktop) directly. Do not fall
 # back to a TTY login when either piece is missing: stop with a rescue shell.
 if [ ! -f /newroot/sbin/init ]; then
   mkdir -p /newroot/sbin

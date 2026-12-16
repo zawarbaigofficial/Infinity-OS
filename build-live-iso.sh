@@ -148,8 +148,8 @@ install_runtime() {
   done
 
   local bin path
-  for bin in cage labwc waybar wofi seatd dbus-daemon dbus-launch \
-    dbus-update-activation-environment; do
+  for bin in cage labwc seatd dbus-daemon dbus-launch \
+    dbus-update-activation-environment NetworkManager nmcli wpa_supplicant wl-paste; do
     path="$(command -v "${bin}" 2>/dev/null || true)"
     [ -n "${path}" ] || { warn "host is missing ${bin}"; continue; }
     install_binary "${path}" "/usr/bin/${bin}"
@@ -167,6 +167,11 @@ install_runtime() {
     ln -sf /usr/bin/modprobe "${ROOTFS}/usr/sbin/modprobe"
     ln -sf /usr/bin/modprobe "${ROOTFS}/sbin/modprobe"
   fi
+  # NetworkManager looks for wpa_supplicant in /usr/sbin.
+  if [ -x "${ROOTFS}/usr/bin/wpa_supplicant" ]; then
+    mkdir -p "${ROOTFS}/usr/sbin"
+    ln -sf /usr/bin/wpa_supplicant "${ROOTFS}/usr/sbin/wpa_supplicant"
+  fi
 
   # udev: libinput (labwc input) and DRM need the udev database, so the ISO
   # must run systemd-udevd. Copy the daemon, udevadm and the udev rules.
@@ -176,6 +181,12 @@ install_runtime() {
   done
   copy_dir /usr/lib/udev/rules.d /usr/lib/udev/rules.d
   copy_dir /etc/udev /etc/udev
+
+  # NetworkManager Wi-Fi support: device plugins and the wpa_supplicant helper
+  # make wireless connections work from the desktop Wi-Fi panel.
+  copy_dir /usr/lib/NetworkManager /usr/lib/NetworkManager
+  copy_dir /usr/lib/x86_64-linux-gnu/NetworkManager /usr/lib/x86_64-linux-gnu/NetworkManager
+  copy_dir /usr/libexec/NetworkManager /usr/libexec/NetworkManager
 
   # Data files the desktop needs: icon themes, GTK settings, pixbuf loaders,
   # GL drivers, fonts and terminal data.
@@ -193,7 +204,7 @@ install_runtime() {
   copy_dir /etc/dbus-1 /etc/dbus-1
   copy_dir /usr/share/glib-2.0/schemas /usr/share/glib-2.0/schemas
   copy_dir /usr/share/fonts/truetype /usr/share/fonts/truetype
-  # GTK / WebKit text rendering needs the fontconfig setup.
+  # GTK applications and font handling need the fontconfig setup.
   copy_dir /etc/fonts /etc/fonts
   copy_dir /usr/share/mime /usr/share/mime
   copy_dir /usr/share/icons/hicolor /usr/share/icons/hicolor
@@ -411,13 +422,38 @@ configure_rootfs() {
     "${ROOTFS}/etc/udev/rules.d/60-input-id.rules"
 
   local home="${ROOTFS}/home/live"
-  mkdir -p "${home}/.config/labwc" "${home}/.config/waybar" "${home}/.config/wofi" \
+  mkdir -p "${home}/.config/labwc" "${home}/.local/share/Trash/files" "${home}/.local/share/Trash/info" \
     "${home}/Desktop" "${home}/Documents" "${home}/Downloads" "${home}/Pictures"
   cp "${RUST_DIR}/desktop/labwc/rc.xml" "${home}/.config/labwc/rc.xml"
-  cp "${RUST_DIR}/desktop/waybar/config.jsonc" "${home}/.config/waybar/config.jsonc"
-  cp "${RUST_DIR}/desktop/waybar/style.css" "${home}/.config/waybar/style.css"
-  cp "${RUST_DIR}/desktop/wofi/config" "${home}/.config/wofi/config"
-  cp "${RUST_DIR}/desktop/wofi/style.css" "${home}/.config/wofi/style.css"
+
+  # NetworkManager keyfile backend for Wi-Fi. The desktop runs as a local live
+  # user with no polkit daemon, so polkit auth is disabled.
+  mkdir -p "${ROOTFS}/etc/NetworkManager/conf.d" \
+    "${ROOTFS}/etc/NetworkManager/system-connections" \
+    "${ROOTFS}/var/lib/NetworkManager" "${ROOTFS}/run/NetworkManager"
+  chmod 0700 "${ROOTFS}/etc/NetworkManager/system-connections"
+  cat > "${ROOTFS}/etc/NetworkManager/NetworkManager.conf" <<'NMEOF'
+[main]
+plugins=keyfile
+auth-polkit=false
+dhcp=internal
+
+[device]
+wifi.scan-rand-mac-address=no
+NMEOF
+
+  # Default browser (Brave) and default file manager (Infinity File Manager).
+  mkdir -p "${home}/.config" "${ROOTFS}/etc/xdg"
+  for mimeapps in "${home}/.config/mimeapps.list" "${ROOTFS}/etc/xdg/mimeapps.list"; do
+    cat > "${mimeapps}" <<'MIMEEOF'
+[Default Applications]
+text/html=brave-browser.desktop
+x-scheme-handler/http=brave-browser.desktop
+x-scheme-handler/https=brave-browser.desktop
+inode/directory=infinity-file-manager.desktop
+x-scheme-handler/file=infinity-file-manager.desktop
+MIMEEOF
+  done
   # labwc runs autostart with WAYLAND_DISPLAY set, so GUI apps start only
   # once the compositor is really up.
   cat > "${home}/.config/labwc/autostart" <<'EOF'
@@ -441,11 +477,15 @@ Comment=Infinity OS desktop session
 Exec=/usr/bin/infinity-session
 Type=Application
 EOF
-  write_desktop_entry "CrateFiles" "File manager" "cratefiles /home/live" "cratefiles"
-  write_desktop_entry "ForgeTerm" "Terminal" "forgeterm" "forgeterm"
-  write_desktop_entry "Horizon Browser" "Web browser" "horizon-browser" "horizon-browser"
+  write_desktop_entry "Infinity File Manager" "File manager" "infinity-file-manager %U" "infinity-file-manager"
+  write_desktop_entry "Brave Browser" "Web browser" "brave-browser %U" "brave-browser"
   write_desktop_entry "Mission Center" "Task manager and resource viewer" "missioncenter" "missioncenter"
-  write_desktop_entry "System Settings" "Session settings" "labwc --reconfigure" "settings"
+  cat >> "${ROOTFS}/usr/share/applications/infinity-file-manager.desktop" <<'EOF'
+MimeType=inode/directory;x-scheme-handler/file;
+Categories=System;FileTools;FileManager;
+EOF
+  sed -i 's/^Categories=.*/Categories=Network;WebBrowser;/' \
+    "${ROOTFS}/usr/share/applications/brave-browser.desktop"
 }
 
 write_desktop_entry() {
@@ -467,12 +507,71 @@ install_apps() {
   rm -f "${ROOTFS}/sbin/init"
   install_binary "${bin}/infinity-init" "/sbin/init"
   install_binary "${bin}/udev-rs" "/sbin/udev-rs"
-  install_binary "${bin}/cratefiles" "/usr/bin/cratefiles"
-  install_binary "${bin}/forgeterm" "/usr/bin/forgeterm"
-  install_binary "${bin}/horizon-browser" "/usr/bin/horizon-browser"
-  # Native Rust desktop shell (egui/eframe): wallpaper, top bar, icons, dock.
+  # Native Rust desktop shell (egui/eframe): wallpaper, taskbar, Start menu,
+  # Wi-Fi panel and the integrated Infinity Terminal.
   install_binary "${bin}/infinity-desktop" "/usr/bin/infinity-desktop"
+  install -Dm0644 "${RUST_DIR}/crates/infinity-desktop/assets/infinity-terminal.png" \
+    "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/infinity-terminal.png"
   install -Dm0755 "${RUST_DIR}/desktop/infinity-session.sh" "${ROOTFS}/usr/bin/infinity-session"
+
+  # Infinity File Manager (upstream Rust + Slint app, built by fetch script).
+  local fm="${APPS_DIR}/infinity-file-manager"
+  if [ -x "${fm}/infinity-file-manager" ]; then
+    log "including Infinity File Manager"
+    install_binary "${fm}/infinity-file-manager" "/usr/lib/infinity/infinity-file-manager"
+    cat > "${ROOTFS}/usr/bin/infinity-file-manager" <<'EOF'
+#!/bin/sh
+# Slint software renderer works on the Pixman-only live session.
+export SLINT_BACKEND="${SLINT_BACKEND:-winit-software}"
+exec /usr/lib/infinity/infinity-file-manager "$@"
+EOF
+    chmod 0755 "${ROOTFS}/usr/bin/infinity-file-manager"
+    if [ -f "${fm}/icon.png" ]; then
+      install -Dm0644 "${fm}/icon.png" \
+        "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/infinity-file-manager.png"
+    fi
+  else
+    warn "Infinity File Manager not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
+  fi
+
+  # Brave Browser (official Debian package extracted by the fetch script).
+  local brave="${APPS_DIR}/brave"
+  if [ -x "${brave}/opt/brave.com/brave/brave" ]; then
+    log "including Brave Browser"
+    rm -rf "${ROOTFS}/opt/brave.com"
+    mkdir -p "${ROOTFS}/opt/brave.com"
+    cp -a "${brave}/opt/brave.com/." "${ROOTFS}/opt/brave.com/"
+    chmod 0755 "${ROOTFS}/opt/brave.com/brave/brave" 2>/dev/null || true
+    if [ -d "${brave}/usr/share/icons" ]; then
+      mkdir -p "${ROOTFS}/usr/share/icons"
+      cp -a "${brave}/usr/share/icons/." "${ROOTFS}/usr/share/icons/" 2>/dev/null || true
+    fi
+    # Copy host shared libraries that Brave needs, ignoring the libraries that
+    # are already bundled inside /opt/brave.com/brave.
+    local blib
+    while IFS= read -r blib; do
+      [ -n "${blib}" ] && [ -f "${blib}" ] || continue
+      case "${blib}" in
+        "${brave}"*|/opt/*) continue ;;
+        /usr/lib/*|/lib/*) ;;
+        *) continue ;;
+      esac
+      if [ ! -f "${ROOTFS}${blib}" ]; then
+        mkdir -p "$(dirname "${ROOTFS}${blib}")"
+        cp -L "${blib}" "${ROOTFS}${blib}"
+        copy_lib_tree "${blib}"
+      fi
+    done < <(ldd "${brave}/opt/brave.com/brave/brave" 2>/dev/null | awk '/=> \//{print $3} /^\t\//{print $1}')
+    cat > "${ROOTFS}/usr/bin/brave-browser" <<'EOF'
+#!/bin/sh
+# Live image runs as the local live user; Chromium's setuid sandbox is not set
+# up, so start Brave with the sandbox disabled.
+exec /opt/brave.com/brave/brave --no-sandbox --no-first-run --password-store=basic "$@"
+EOF
+    chmod 0755 "${ROOTFS}/usr/bin/brave-browser"
+  else
+    warn "Brave Browser not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
+  fi
 
   local mc="${APPS_DIR}/mission-center"
   if [ -x "${mc}/AppRun" ] || [ -x "${mc}/bin/missioncenter" ]; then

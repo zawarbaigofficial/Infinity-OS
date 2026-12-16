@@ -15,10 +15,9 @@
 
   <keyboard>
     <default />
-    <keybind key="W-Return"><action name="Execute" command="forgeterm" /></keybind>
-    <keybind key="W-f"><action name="Execute" command="cratefiles /home/live" /></keybind>
+    <keybind key="W-f"><action name="Execute" command="infinity-file-manager /home/live" /></keybind>
     <keybind key="W-m"><action name="Execute" command="missioncenter" /></keybind>
-    <keybind key="W-b"><action name="Execute" command="horizon-browser" /></keybind>
+    <keybind key="W-b"><action name="Execute" command="brave-browser" /></keybind>
     <keybind key="W-q"><action name="Close" /></keybind>
     <keybind key="A-Tab"><action name="NextWindow" /></keybind>
     <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
