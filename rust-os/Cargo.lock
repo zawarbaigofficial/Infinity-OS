@@ -2199,6 +2199,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "infinity-desktop"
+version = "1.4.0"
+dependencies = [
+ "eframe",
+ "libc",
+]
+
+[[package]]
 name = "infinity-init"
 version = "1.4.0"
 dependencies = [

@@ -179,11 +179,11 @@ impl DesktopApp {
         let hovered = resp.hovered();
         painter.rect_filled(
             rect,
-            Rounding::same(12),
+            Rounding::same(12.0),
             if hovered { Color32::from_rgba_unmultiplied(255, 255, 255, 30) } else { Color32::TRANSPARENT },
         );
         let inner = rect.shrink(size * 0.14);
-        painter.rect_filled(inner, Rounding::same(14), app.color);
+        painter.rect_filled(inner, Rounding::same(14.0), app.color);
         painter.text(
             inner.center(),
             Align2::CENTER_CENTER,
@@ -208,7 +208,6 @@ impl eframe::App for DesktopApp {
         }
         ctx.request_repaint_after(Duration::from_secs(1));
 
-        let screen = ctx.screen_rect();
         egui::CentralPanel::default()
             .frame(egui::Frame::none())
             .show(ctx, |ui| {
@@ -288,12 +287,12 @@ impl eframe::App for DesktopApp {
                     );
                     ui.painter().rect_filled(
                         launcher_rect,
-                        Rounding::same(12),
+                        Rounding::same(12.0),
                         Color32::from_rgba_premultiplied(17, 24, 39, 248),
                     );
                     ui.painter().rect_stroke(
                         launcher_rect,
-                        Rounding::same(12),
+                        Rounding::same(12.0),
                         Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 26)),
                     );
                     let mut l_ui = ui.new_child(
@@ -323,12 +322,12 @@ impl eframe::App for DesktopApp {
                 );
                 ui.painter().rect_filled(
                     dock_rect,
-                    Rounding::same(18),
+                    Rounding::same(18.0),
                     Color32::from_rgba_premultiplied(15, 23, 42, 225),
                 );
                 ui.painter().rect_stroke(
                     dock_rect,
-                    Rounding::same(18),
+                    Rounding::same(18.0),
                     Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30)),
                 );
                 let mut dock_ui = ui.new_child(
