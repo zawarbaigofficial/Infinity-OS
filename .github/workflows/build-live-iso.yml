@@ -58,6 +58,17 @@ jobs:
             command -v "$tool" >/dev/null || echo "::warning::tool $tool is missing"
           done
 
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build the Infinity OS web desktop
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          ls -la dist | head -n 20
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -135,6 +146,11 @@ jobs:
             echo "::error::labwc exited during the boot test"
             exit 1
           fi
+          if ! grep -aq 'infinity-desktop: kiosk window ready' boot.log; then
+            echo "::error::the Infinity OS desktop shell (kiosk window) did not start in QEMU"
+            grep -a 'infinity-desktop:' boot.log | tail -n 5 || true
+            exit 1
+          fi
 
       - name: Report the boot log
         if: always()
@@ -144,7 +160,7 @@ jobs:
             grep -aiE 'infinity|Linux version|squashfs|overlay|switching|Kernel panic|not found' boot.log | tail -n 8 || true
             grep -aiE 'infinity-session: (input devices|input names|drm cards|udevd|warning|using software|udev)|infinity-init|infinity-boot:' boot.log | tail -n 20 \
               | sed 's/^/::notice::/' || true
-            grep -aiE 'infinity-session: (labwc desktop|starting|labwc:|labwc exited)|wlroots|EGL|xkb' boot.log | tail -n 20 \
+            grep -aiE 'infinity-session: (labwc desktop|starting|labwc:|labwc exited)|infinity-desktop:|wlroots|EGL|xkb|WebKit' boot.log | tail -n 20 \
               | sed 's/^/::notice::/' || true
             if grep -aqiE 'kernel panic|live image not found|desktop \(labwc\) did not start' boot.log; then
               echo "::error::the ISO did not reach the live desktop"

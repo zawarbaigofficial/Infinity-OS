@@ -5,6 +5,7 @@ members = [
   "crates/cratefiles",
   "crates/horizon-browser",
   "crates/forgeterm",
+  "crates/infinity-desktop",
 ]
 resolver = "2"
 
