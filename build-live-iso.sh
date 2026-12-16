@@ -193,6 +193,8 @@ install_runtime() {
   copy_dir /etc/dbus-1 /etc/dbus-1
   copy_dir /usr/share/glib-2.0/schemas /usr/share/glib-2.0/schemas
   copy_dir /usr/share/fonts/truetype /usr/share/fonts/truetype
+  # GTK / WebKit text rendering needs the fontconfig setup.
+  copy_dir /etc/fonts /etc/fonts
   copy_dir /usr/share/mime /usr/share/mime
   copy_dir /usr/share/icons/hicolor /usr/share/icons/hicolor
   copy_dir /usr/share/wayland-protocols /usr/share/wayland-protocols
@@ -431,7 +433,9 @@ configure_rootfs() {
   # once the compositor is really up.
   cat > "${home}/.config/labwc/autostart" <<'EOF'
 # Infinity OS desktop shell: the full GUI from index.html + src, fullscreen.
-infinity-desktop /opt/infinity-desktop/www >/tmp/infinity-desktop.log 2>&1 &
+infinity-desktop /opt/infinity-desktop/www >/tmp/infinity-desktop.log 2>&1 < /dev/null &
+# Also show its early output on the serial console for CI logs.
+( sleep 6; cat /tmp/infinity-desktop.log > /dev/ttyS0 2>/dev/null || true ) &
 # Native taskbar and file manager stay available behind the desktop shell.
 waybar >/dev/null 2>&1 &
 cratefiles /home/live >/dev/null 2>&1 &
