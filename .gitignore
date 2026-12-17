@@ -11,3 +11,4 @@ boot.log
 
 rust-os/target/
 ci-build-log.txt
+ci-boot-log.txt

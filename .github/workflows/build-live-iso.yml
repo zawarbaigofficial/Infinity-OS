@@ -168,6 +168,19 @@ jobs:
             echo "no boot.log produced"
           fi
 
+      - name: Publish the boot log (failure only)
+        if: failure()
+        run: |
+          if [ -f boot.log ]; then
+            cp boot.log ci-boot-log.txt
+            git config user.name "infinity-ci"
+            git config user.email "ci@infinity-os.local"
+            git add -f ci-boot-log.txt
+            git commit -m "ci: capture live boot log [skip ci]" || exit 0
+            git pull --rebase || true
+            git push || echo "log push failed"
+          fi
+
       - name: Write checksums
         run: |
           ISO="${INFINITY_ISO:-$(ls -1 infinity-os-*-x86_64-live.iso | head -n1)}"
