@@ -95,8 +95,8 @@ const APPS: &[AppEntry] = &[
     },
     AppEntry {
         id: AppId::Monitor,
-        name: "Mission Center",
-        subtitle: "Task manager and performance",
+        name: "Infinity Task Manager",
+        subtitle: "Task manager and performance", 
         icon: IconKind::Monitor,
     },
     AppEntry {
@@ -145,7 +145,7 @@ fn launch_external(id: AppId) {
             c
         }
         AppId::Brave => Command::new("brave-browser"),
-        AppId::Monitor => Command::new("missioncenter"),
+        AppId::Monitor => Command::new("infinity-task-manager"),
         AppId::Terminal | AppId::Network => return,
     };
     let name = app_entry(id).name;
@@ -1070,6 +1070,13 @@ impl eframe::App for DesktopApp {
             self.clock = clock;
             self.date = date;
             self.battery = battery_percent();
+        }
+        // Ctrl+Shift+Esc opens Infinity Task Manager (like Windows).
+        let task_manager_hotkey = ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Escape)
+        });
+        if task_manager_hotkey {
+            launch_external(AppId::Monitor);
         }
         self.terminal.poll();
         self.terminal.handle_hotkeys(ctx);

@@ -18,7 +18,7 @@
 #   MAINLINE_KERNEL pinned Ubuntu mainline kernel version such as "7.3.9",
 #                   or "none" to copy the build host kernel (default: 7.3.9)
 #   KERNEL_BASE_URL mainline kernel mirror (default: kernel.ubuntu.com/mainline)
-#   APPS_DIR        extra apps, e.g. <APPS_DIR>/mission-center (Mission Center)
+#   APPS_DIR        extra apps, e.g. <APPS_DIR>/infinity-task-manager (Infinity Task Manager)
 #   SKIP_ROOTFS=1   reuse build/rootfs
 #   SKIP_RUST_BUILD=1  reuse rust-os/target/release
 
@@ -149,7 +149,7 @@ install_runtime() {
 
   local bin path
   for bin in cage labwc seatd dbus-daemon dbus-launch \
-    dbus-update-activation-environment NetworkManager nmcli wpa_supplicant wl-paste; do
+    dbus-update-activation-environment NetworkManager nmcli wpa_supplicant wl-paste curl; do
     path="$(command -v "${bin}" 2>/dev/null || true)"
     [ -n "${path}" ] || { warn "host is missing ${bin}"; continue; }
     install_binary "${path}" "/usr/bin/${bin}"
@@ -202,6 +202,9 @@ install_runtime() {
   copy_dir /usr/share/themes /usr/share/themes
   copy_dir /usr/share/dbus-1 /usr/share/dbus-1
   copy_dir /etc/dbus-1 /etc/dbus-1
+  # curl + CA certificates let Infinity Task Manager auto-update from GitHub.
+  copy_dir /etc/ssl/certs /etc/ssl/certs
+  copy_dir /usr/share/ca-certificates /usr/share/ca-certificates
   copy_dir /usr/share/glib-2.0/schemas /usr/share/glib-2.0/schemas
   copy_dir /usr/share/fonts/truetype /usr/share/fonts/truetype
   # GTK applications and font handling need the fontconfig setup.
@@ -479,7 +482,9 @@ Type=Application
 EOF
   write_desktop_entry "Infinity File Manager" "File manager" "infinity-file-manager %U" "infinity-file-manager"
   write_desktop_entry "Brave Browser" "Web browser" "brave-browser %U" "brave-browser"
-  write_desktop_entry "Mission Center" "Task manager and resource viewer" "missioncenter" "missioncenter"
+  write_desktop_entry "Infinity Task Manager" "Task manager and performance monitor" "infinity-task-manager" "infinity-task-manager"
+  sed -i 's/^Categories=.*/Categories=System;Monitor;/' \
+    "${ROOTFS}/usr/share/applications/infinity-task-manager.desktop"
   cat >> "${ROOTFS}/usr/share/applications/infinity-file-manager.desktop" <<'EOF'
 MimeType=inode/directory;x-scheme-handler/file;
 Categories=System;FileTools;FileManager;
@@ -573,27 +578,84 @@ EOF
     warn "Brave Browser not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
   fi
 
-  local mc="${APPS_DIR}/mission-center"
-  if [ -x "${mc}/AppRun" ] || [ -x "${mc}/bin/missioncenter" ]; then
-    log "including Mission Center"
-    rm -rf "${ROOTFS}/opt/mission-center"
-    cp -a "${mc}" "${ROOTFS}/opt/mission-center"
-    cat > "${ROOTFS}/usr/bin/missioncenter" <<'EOF'
+  # Infinity Task Manager (upstream Tauri + Rust app, extracted AppImage).
+  local itm="${APPS_DIR}/infinity-task-manager"
+  if [ -x "${itm}/AppRun" ] || [ -x "${itm}/usr/bin/infinity-task-manager" ]; then
+    log "including Infinity Task Manager"
+    rm -rf "${ROOTFS}/opt/infinity-task-manager"
+    mkdir -p "${ROOTFS}/opt/infinity-task-manager"
+    cp -aL "${itm}/." "${ROOTFS}/opt/infinity-task-manager/"
+    chmod 0755 "${ROOTFS}/opt/infinity-task-manager/AppRun" 2>/dev/null || true
+    if [ -d "${ROOTFS}/opt/infinity-task-manager/usr/share/icons" ]; then
+      mkdir -p "${ROOTFS}/usr/share/icons"
+      cp -a "${ROOTFS}/opt/infinity-task-manager/usr/share/icons/." "${ROOTFS}/usr/share/icons/" 2>/dev/null || true
+    fi
+    [ -f "${itm}/version" ] && cp "${itm}/version" "${ROOTFS}/opt/infinity-task-manager/version"
+
+    # Auto-update helper: checks the latest GitHub release and replaces the
+    # extracted AppDir when a newer version exists. Runs in the background.
+    cat > "${ROOTFS}/usr/lib/infinity/infinity-task-manager-update" <<'EOF'
 #!/bin/sh
-# Mission Center is shipped as an AppDir: bin/ holds the programs and lib/
-# holds GTK 4 and libadwaita.
-APPDIR=/opt/mission-center
-export APPDIR
-export PATH="${APPDIR}/bin:$PATH"
-export LD_LIBRARY_PATH="${APPDIR}/lib:${APPDIR}/lib/x86_64-linux-gnu:${APPDIR}/usr/lib:$LD_LIBRARY_PATH"
-export XDG_DATA_DIRS="${APPDIR}/share:${APPDIR}/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-export GSETTINGS_SCHEMA_DIR="${APPDIR}/share/glib-2.0/schemas${GSETTINGS_SCHEMA_DIR:+:$GSETTINGS_SCHEMA_DIR}"
-export GDK_BACKEND=wayland,x11
-exec "${APPDIR}/bin/missioncenter" "$@"
+# Update Infinity Task Manager to the latest GitHub release when available.
+DIR=/opt/infinity-task-manager
+STATE=/var/lib/infinity-task-manager
+API=https://api.github.com/repos/zawarbaigofficial/Infinity-Task-Manager/releases/latest
+mkdir -p "$STATE" 2>/dev/null || exit 0
+now="$(date +%s 2>/dev/null || echo 0)"
+last="$(cat "$STATE/last-check" 2>/dev/null || echo 0)"
+# Check at most once every 6 hours.
+[ "$last" -gt 0 ] 2>/dev/null && [ $((now - last)) -lt 21600 ] && exit 0
+mkdir "$STATE/lock" 2>/dev/null || exit 0
+trap 'rmdir "$STATE/lock" 2>/dev/null' EXIT
+printf '%s\n' "$now" > "$STATE/last-check" 2>/dev/null || true
+json="$(curl -fsSL --max-time 20 "$API" 2>/dev/null)" || exit 0
+[ -n "$json" ] || exit 0
+tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+url="$(printf '%s\n' "$json" | grep -o '"browser_download_url"[^,]*x86_64\.AppImage"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
+[ -n "$tag" ] && [ -n "$url" ] || exit 0
+current="$(cat "$DIR/version" 2>/dev/null || echo '')"
+[ "$tag" = "$current" ] && exit 0
+tmp="$(mktemp -d /tmp/itm-update.XXXXXX)" || exit 0
+if ! curl -fL --max-time 240 -o "$tmp/app.AppImage" "$url" 2>/dev/null; then
+  rm -rf "$tmp"; exit 0
+fi
+chmod +x "$tmp/app.AppImage"
+if ! ( cd "$tmp" && ./app.AppImage --appimage-extract >/dev/null 2>&1 ); then
+  rm -rf "$tmp"; exit 0
+fi
+if [ -d "$tmp/squashfs-root/usr" ]; then
+  printf '%s\n' "$tag" > "$tmp/squashfs-root/version"
+  rm -rf "$DIR.new" "$DIR.old"
+  if cp -aL "$tmp/squashfs-root" "$DIR.new"; then
+    if mv "$DIR" "$DIR.old" && mv "$DIR.new" "$DIR"; then
+      rm -rf "$DIR.old"
+    else
+      mv "$DIR.old" "$DIR" 2>/dev/null || true
+    fi
+  fi
+fi
+rm -rf "$tmp"
 EOF
-    chmod 0755 "${ROOTFS}/usr/bin/missioncenter"
+    chmod 0755 "${ROOTFS}/usr/lib/infinity/infinity-task-manager-update"
+
+    cat > "${ROOTFS}/usr/bin/infinity-task-manager" <<'EOF'
+#!/bin/sh
+# Infinity Task Manager (AppDir). WebKitGTK needs the DMA-BUF renderer off on
+# the Pixman-only live session. Update in the background, then start.
+export APPDIR=/opt/infinity-task-manager
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+export WEBKIT_DISABLE_COMPOSITING_MODE=1
+if [ -x /usr/lib/infinity/infinity-task-manager-update ]; then
+  /usr/lib/infinity/infinity-task-manager-update >/tmp/infinity-task-manager-update.log 2>&1 < /dev/null &
+fi
+if [ -x "${APPDIR}/AppRun" ]; then
+  exec /bin/bash "${APPDIR}/AppRun" "$@"
+fi
+exec "${APPDIR}/usr/bin/infinity-task-manager" "$@"
+EOF
+    chmod 0755 "${ROOTFS}/usr/bin/infinity-task-manager"
   else
-    warn "Mission Center not found in ${APPS_DIR}"
+    warn "Infinity Task Manager not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
   fi
 }
 

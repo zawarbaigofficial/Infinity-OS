@@ -62,7 +62,7 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 log "drm cards: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 
-# D-Bus system bus: needed by NetworkManager, Mission Center and other apps.
+# D-Bus system bus: needed by NetworkManager, Infinity Task Manager and other apps.
 mkdir -p /run/dbus
 if [ ! -S /run/dbus/system_bus_socket ]; then
   dbus-daemon --system --fork 2>/dev/null || log "system bus start failed"

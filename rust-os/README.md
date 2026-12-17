@@ -16,7 +16,9 @@ Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 - **Infinity File Manager** — cloned and built from
   <https://github.com/zawarbaigofficial/Infinity-File-Manager> (Rust + Slint).
 - **Brave Browser** — official Debian package, extracted as the default browser.
-- **Mission Center** — official portable AppImage (GTK 4 + libadwaita bundled).
+- **Infinity Task Manager** — latest release AppImage from
+  <https://github.com/zawarbaigofficial/Infinity-Task-Manager>; the image ships
+  an auto-update helper and binds `Ctrl+Shift+Esc`.
 - **NetworkManager** — host package copied into the image; the desktop Wi-Fi
   panel uses `nmcli` to scan, connect and disconnect.
 
@@ -29,8 +31,8 @@ Support files:
   builds the RAM overlay, switches root
 - `kernel/infinity_x64.config` — hardened kernel configuration reference
 - `scripts/build-live-iso.sh` — wrapper for the repository root ISO builder
-- `scripts/fetch-upstream-apps.sh` — fetches/builds Mission Center, Infinity
-  File Manager and Brave Browser
+- `scripts/fetch-upstream-apps.sh` — fetches/builds Infinity Task Manager,
+  Infinity File Manager and Brave Browser
 
 ## Build
 

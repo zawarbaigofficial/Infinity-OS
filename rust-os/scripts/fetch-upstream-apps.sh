@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Fetches the upstream applications that Infinity OS packages into the live image.
 #
-#  * Mission Center (task manager + resource viewer) — GitLab, GTK4/libadwaita.
-#    The official portable AppImage is extracted, so the build machine needs no
-#    GTK 4.22 toolchain.
+#  * Infinity Task Manager — the default system monitor (Tauri + Rust):
+#    https://github.com/zawarbaigofficial/Infinity-Task-Manager
+#    The latest release AppImage is extracted, so the build machine needs no
+#    webkit2gtk toolchain. The image also carries an auto-update script.
 #  * Infinity File Manager — built from the upstream Rust + Slint repository:
 #    https://github.com/zawarbaigofficial/Infinity-File-Manager
 #  * Brave Browser — extracted from the official Debian package. Brave is the
@@ -16,42 +17,39 @@ APPS_DIR="${APPS_DIR:-${ROOT_DIR}/build/apps}"
 
 log() { printf '[apps] %s\n' "$*"; }
 
-appimage_url() {
-  curl -fsSL 'https://gitlab.com/api/v4/projects/mission-center-devs%2Fmission-center/releases?per_page=5' |
-    python3 -c '
-import json, sys
-try:
-    releases = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-for release in releases:
-    for link in release.get("assets", {}).get("links", []):
-        url = link.get("url") or link.get("direct_asset_url") or ""
-        if url.lower().endswith(".appimage") and "x86_64" in url.lower():
-            print(url)
-            raise SystemExit
-'
-}
-
-fetch_mission_center() {
-  local dest="${APPS_DIR}/mission-center"
-  if [ -d "${dest}/usr" ] || [ -x "${dest}/AppRun" ]; then
-    log "Mission Center already present"
+fetch_infinity_task_manager() {
+  local dest="${APPS_DIR}/infinity-task-manager"
+  local repo="https://github.com/zawarbaigofficial/Infinity-Task-Manager"
+  if [ -x "${dest}/AppRun" ] && [ -d "${dest}/usr" ]; then
+    log "Infinity Task Manager already present"
     return 0
   fi
 
-  local url
-  url="$(appimage_url || true)"
+  local release tag url
+  release="$(curl -fsSL --retry 3 --retry-delay 2 \
+    "https://api.github.com/repos/zawarbaigofficial/Infinity-Task-Manager/releases/latest" || true)"
+  tag="$(printf '%s\n' "${release}" |
+    python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("tag_name",""))
+except Exception: pass' || true)"
+  url="$(printf '%s\n' "${release}" |
+    python3 -c 'import json,sys
+try:
+  for a in json.load(sys.stdin).get("assets", []):
+    n=a.get("name","")
+    if n.lower().endswith(".appimage") and "x86_64" in n.lower():
+      print(a.get("browser_download_url","")); break
+except Exception: pass' || true)"
   if [ -z "${url}" ]; then
-    log "no x86_64 AppImage in the Mission Center releases; skipping"
+    log "no x86_64 AppImage in the Infinity Task Manager releases; skipping"
     return 0
   fi
 
   mkdir -p "${APPS_DIR}"
-  local appimage="${APPS_DIR}/mission-center.AppImage" work="${APPS_DIR}/mc-extract"
-  log "downloading ${url}"
+  local appimage="${APPS_DIR}/infinity-task-manager.AppImage" work="${APPS_DIR}/itm-extract"
+  log "downloading Infinity Task Manager ${tag} (${url})"
   if ! curl -fL --retry 3 --retry-delay 2 -o "${appimage}" "${url}"; then
-    log "download failed; skipping Mission Center"
+    log "download failed; skipping Infinity Task Manager"
     return 0
   fi
   chmod +x "${appimage}"
@@ -59,18 +57,18 @@ fetch_mission_center() {
   rm -rf "${work}" "${dest}"
   mkdir -p "${work}"
   if ! ( cd "${work}" && "${appimage}" --appimage-extract >/dev/null 2>&1 ); then
-    log "AppImage extraction failed; skipping Mission Center"
+    log "AppImage extraction failed; skipping Infinity Task Manager"
     return 0
   fi
 
-  if [ -d "${work}/squashfs-root" ]; then
-    # squashfs-root can be a symlink to ./AppDir, so copy with dereference.
+  if [ -d "${work}/squashfs-root/usr" ]; then
     mkdir -p "${dest}"
     cp -aL "${work}/squashfs-root/." "${dest}/"
     chmod 0755 "${dest}/AppRun" 2>/dev/null || true
-    log "Mission Center ready in ${dest}"
+    printf '%s\n' "${tag}" > "${dest}/version"
+    log "Infinity Task Manager ${tag} ready in ${dest}"
   else
-    log "unexpected AppImage layout; skipping Mission Center"
+    log "unexpected AppImage layout; skipping Infinity Task Manager"
   fi
   rm -rf "${work}" "${appimage}"
 }
@@ -169,7 +167,7 @@ fetch_brave() {
   fi
 }
 
-fetch_mission_center
+fetch_infinity_task_manager
 fetch_infinity_file_manager
 fetch_brave
 log "done"

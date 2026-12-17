@@ -11,7 +11,7 @@ panel and a built-in tabbed terminal.
 | **Infinity Terminal** | Integrated multi-tab terminal (egui_term + real PTY, `xterm-256color`, tabbed, copy/paste) | `rust-os/crates/infinity-desktop` + vendored `egui_term` |
 | **Infinity File Manager** | Modern two-pane file manager (Rust + Slint) | [zawarbaigofficial/Infinity-File-Manager](https://github.com/zawarbaigofficial/Infinity-File-Manager) |
 | **Brave Browser** | Default web browser | [brave/brave-browser](https://github.com/brave/brave-browser) |
-| **Mission Center** | Task manager and resource viewer (CPU, RAM, disk, network, GPU) | [mission-center-devs/mission-center](https://gitlab.com/mission-center-devs/mission-center) |
+| **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage. Opens with `Ctrl+Shift+Esc` and auto-updates from its GitHub releases | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
 | **NetworkManager** | Wi-Fi and network connections (used by the desktop Wi-Fi panel) | Ubuntu package |
 | **infinity-init** | PID 1 init (mounts, zram, coldplug, session) | Infinity OS crate |
 | **udev-rs** | Plug-and-play driver probe from `sysfs` | Infinity OS crate |
@@ -59,7 +59,7 @@ sudo apt install -y build-essential pkg-config cmake ninja-build \
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source "$HOME/.cargo/env"
 
-bash rust-os/scripts/fetch-upstream-apps.sh   # Mission Center, Infinity File Manager, Brave
+bash rust-os/scripts/fetch-upstream-apps.sh   # Infinity Task Manager, Infinity File Manager, Brave
 sudo ./build-live-iso.sh
 ```
 
@@ -75,7 +75,7 @@ The script does five things:
 5. Writes the hybrid BIOS + UEFI ISO with Limine and `xorriso`.
 
 The fetch script clones and builds **Infinity File Manager** from GitHub,
-extracts the **Mission Center** AppImage and unpacks the **Brave Browser**
+extracts the latest **Infinity Task Manager** AppImage and unpacks the **Brave Browser**
 Debian package into `build/apps`. Useful settings: `ISO_NAME`, `DISTRO_SUITE`,
 `MIRROR`, `APPS_DIR`, `SKIP_RUST_BUILD=1`, `SKIP_ROOTFS=1`.
 
@@ -107,8 +107,10 @@ build-live-iso.sh          ISO builder (local and CI)
 - **Infinity File Manager** is a Linux-only Rust + Slint application. The build
   script installs it with the Slint software renderer so it works on the
   Pixman-only live session.
-- **Mission Center** is packaged from its official portable AppImage (GTK 4 +
-  libadwaita are bundled inside the AppImage).
+- **Infinity Task Manager** is packaged from its latest release AppImage
+  (WebKitGTK and GTK 3 are bundled inside the AppImage). At runtime a small
+  helper checks GitHub for a newer release and updates it in the background.
+  `Ctrl+Shift+Esc` opens it from the desktop and from any labwc window.
 - **Brave Browser** is extracted from the official Brave Debian package and set
   as the default browser for `http`, `https` and `text/html`.
 - **NetworkManager** is started by the live session; the desktop Wi-Fi panel

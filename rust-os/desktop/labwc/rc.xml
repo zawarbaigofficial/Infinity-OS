@@ -16,7 +16,8 @@
   <keyboard>
     <default />
     <keybind key="W-f"><action name="Execute" command="infinity-file-manager /home/live" /></keybind>
-    <keybind key="W-m"><action name="Execute" command="missioncenter" /></keybind>
+    <keybind key="W-m"><action name="Execute" command="infinity-task-manager" /></keybind>
+    <keybind key="C-S-Escape"><action name="Execute" command="infinity-task-manager" /></keybind>
     <keybind key="W-b"><action name="Execute" command="brave-browser" /></keybind>
     <keybind key="W-q"><action name="Close" /></keybind>
     <keybind key="A-Tab"><action name="NextWindow" /></keybind>
