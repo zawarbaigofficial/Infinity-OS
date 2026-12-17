@@ -20,8 +20,8 @@ export XDG_DATA_DIRS=/usr/local/share:/usr/share
 export XDG_CONFIG_DIRS=/etc/xdg
 # Wine / Windows apps
 export WINEPREFIX=/home/live/.wine
-# Wayland session for Waydroid and other Wayland clients
-export WAYLAND_DISPLAY=wayland-0
+# Do NOT set WAYLAND_DISPLAY here: labwc must create the real DRM/Wayland
+# backend itself. It exports WAYLAND_DISPLAY to every app it starts.
 
 mkdir -p "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 0700 "$XDG_RUNTIME_DIR"
