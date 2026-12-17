@@ -1,0 +1,1586 @@
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI QEMU DVD-ROM QM00003 " from PciRoot(0x0)/Pci(0x1,0x1)/Ata(Secondary,Master,0x0)
+BdsDxe: starting Boot0001 "UEFI QEMU DVD-ROM QM00003 " from PciRoot(0x0)/Pci(0x1,0x1)/Ata(Secondary,Master,0x0)
+[2J[01;01H[01;01H[2J[01;01H[01;01H[    1.168833] virt/tdx: TDX not supported by the host platform
+infinity-boot: searching partitions for the live image (attempt 1/15)
+infinity-boot: live image found on /dev/sr0: /mnt/dev/LiveOS/squashfs.img
+infinity-boot: switching to the live root (Infinity DE starts from /sbin/init)
+infinity-init: userspace ready in 2540 ms
+infinity-session: XWayland available (/usr/bin/Xwayland)
+[   11.658847] Error: Driver 'pcspkr' is already registered, aborting...
+infinity-session: udevd: Starting systemd-udevd version 259.9-0ubuntu0.1
+infinity-session: input devices: by-id by-path event0 event1 event2 event3 event4 event5 mice mouse0 mouse1 
+infinity-session: input names: Power Button;AT Translated Set 2 keyboard;ImExPS/2 Generic Explorer Mouse;QEMU QEMU USB Keyboard;QEMU QEMU USB Tablet;PC Speaker;
+infinity-session: udev rules: 54 files, data: 231 files
+infinity-session: udev event2: DEVPATH=/devices/pci0000:00/0000:00:04.0/usb1/1-1/1-1:1.0/0003:0627:0001.0001/input/input4/event2 DEVNAME=/dev/input/event2 ID_INPUT=1 ID_INPUT_KEY=1 ID_INPUT_KEYBOARD=1 
+infinity-session: drm cards: by-path card0 
+infinity-session: network devices: ens3 lo 
+infinity-session: wireless: 
+infinity-session: rfkill: 
+infinity-session: NetworkManager started: connected radio=enabled devices=ens3:ethernet:connected:Wired connection 1;lo:loopback:connected (externally):lo;
+infinity-session: using software rendering (pixman)
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.024 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.031 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.031 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.020 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.020 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.020 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.209 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.216 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.020 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.032 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.032 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.021 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.028 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.029 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.043 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.050 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.050 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.020 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.020 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.028 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.020 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.020 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.027 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.019 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.026 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.027 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.025 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+infinity-session: labwc: 00:00:00.018 [ERROR] [../src/action.c:425] Invalid action: ToggleShowDesktop
+infinity-session: labwc: 00:00:00.025 [ERROR] [backend/wayland/backend.c:592] Could not connect to remote display: No such file or directory
+infinity-session: labwc: 00:00:00.026 [ERROR] [../src/server.c:255] unable to create backend
+infinity-session: labwc: 
+infinity-session: labwc: Some friendly trouble-shooting help
+infinity-session: labwc: ===================================
+infinity-session: labwc: 
+infinity-session: labwc: If a seat could not be created, this may be caused by lack of permission to the
+infinity-session: labwc: seat, input and video groups. If you are using a systemd setup, try installing
+infinity-session: labwc: polkit (sometimes called policykit-1). For other setups, search your OS/Distro's
+infinity-session: labwc: documentation on how to use seatd, elogind or similar. This is likely to involve
+infinity-session: labwc: manually adding users to groups.
+infinity-session: labwc: 
+infinity-session: labwc: If the above does not work, try running with `WLR_RENDERER=pixman labwc` in
+infinity-session: labwc: order to use the software rendering fallback
+infinity-session: labwc exited with status 1; restarting in 1 s
+infinity-session: starting labwc desktop
+qemu-system-x86_64: terminating on signal 15 from pid 26450 (timeout)
