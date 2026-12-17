@@ -1,0 +1,22 @@
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI QEMU DVD-ROM QM00003 " from PciRoot(0x0)/Pci(0x1,0x1)/Ata(Secondary,Master,0x0)
+BdsDxe: starting Boot0001 "UEFI QEMU DVD-ROM QM00003 " from PciRoot(0x0)/Pci(0x1,0x1)/Ata(Secondary,Master,0x0)
+[2J[01;01H[01;01H[2J[01;01H[01;01H[    1.181056] virt/tdx: TDX not supported by the host platform
+infinity-boot: searching partitions for the live image (attempt 1/15)
+infinity-boot: live image found on /dev/sr0: /mnt/dev/LiveOS/squashfs.img
+infinity-boot: switching to the live root (Infinity DE starts from /sbin/init)
+infinity-init: userspace ready in 2381 ms
+infinity-session: udevd: Starting systemd-udevd version 255.4-1ubuntu8.19
+infinity-session: input devices: event0 event1 event2 event3 event4 mice mouse0 mouse1 
+infinity-session: input names: Power Button;AT Translated Set 2 keyboard;ImExPS/2 Generic Explorer Mouse;QEMU QEMU USB Keyboard;QEMU QEMU USB Tablet;
+infinity-session: udev rules: 2 files, data: 170 files
+infinity-session: udev event2: DEVPATH=/devices/pci0000:00/0000:00:04.0/usb1/1-1/1-1:1.0/0003:0627:0001.0001/input/input4/event2 DEVNAME=/dev/input/event2 ID_INPUT=1 ID_INPUT_KEY=1 ID_INPUT_KEYBOARD=1 
+infinity-session: drm cards: card0 
+infinity-session: NetworkManager started
+infinity-session: using software rendering (pixman)
+infinity-session: starting labwc desktop
+infinity-session: labwc desktop is running (pid 241)
+
+thread 'main' (246) panicked at /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wayland-sys-0.31.11/src/egl.rs:46:43:
+Library libwayland-egl.so could not be loaded.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+qemu-system-x86_64: terminating on signal 15 from pid 32865 (timeout)
