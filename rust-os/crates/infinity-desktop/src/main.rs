@@ -7,6 +7,7 @@
 #![allow(float_literal_f32_fallback)]
 
 mod network;
+mod system;
 mod terminal;
 mod theme;
 
@@ -20,6 +21,7 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Stroke, Vec2,
 };
 use network::{NetworkSnapshot, WifiNetwork};
+use system::DesktopPrefs;
 use terminal::InfinityTerminal;
 
 const TASKBAR_H: f32 = 56.0;
@@ -41,6 +43,9 @@ enum AppId {
     Brave,
     Network,
     Monitor,
+    Store,
+    Settings,
+    Screenshot,
     Trash,
 }
 
@@ -52,6 +57,9 @@ enum IconKind {
     ThisPc,
     Network,
     Monitor,
+    Store,
+    Settings,
+    Screenshot,
     Trash,
 }
 
@@ -100,6 +108,24 @@ const APPS: &[AppEntry] = &[
         icon: IconKind::Monitor,
     },
     AppEntry {
+        id: AppId::Store,
+        name: "Infinity Store",
+        subtitle: "Install apps and Ubuntu updates",
+        icon: IconKind::Store,
+    },
+    AppEntry {
+        id: AppId::Settings,
+        name: "Settings",
+        subtitle: "System, display, network, privacy",
+        icon: IconKind::Settings,
+    },
+    AppEntry {
+        id: AppId::Screenshot,
+        name: "Screenshot",
+        subtitle: "Capture the screen to Pictures",
+        icon: IconKind::Screenshot,
+    },
+    AppEntry {
         id: AppId::Trash,
         name: "Recycle Bin",
         subtitle: "Deleted files",
@@ -112,7 +138,8 @@ const DESKTOP_APPS: &[AppId] = &[
     AppId::Files,
     AppId::Terminal,
     AppId::Brave,
-    AppId::Network,
+    AppId::Store,
+    AppId::Settings,
     AppId::Trash,
 ];
 
@@ -120,6 +147,8 @@ const TASKBAR_APPS: &[AppId] = &[
     AppId::Files,
     AppId::Brave,
     AppId::Terminal,
+    AppId::Store,
+    AppId::Settings,
     AppId::Monitor,
     AppId::Network,
 ];
@@ -146,6 +175,9 @@ fn launch_external(id: AppId) {
         }
         AppId::Brave => Command::new("brave-browser"),
         AppId::Monitor => Command::new("infinity-task-manager"),
+        AppId::Store => Command::new("infinity-store"),
+        AppId::Settings => Command::new("infinity-settings"),
+        AppId::Screenshot => Command::new("infinity-screenshot"),
         AppId::Terminal | AppId::Network => return,
     };
     let name = app_entry(id).name;
@@ -177,41 +209,6 @@ fn restart() {
     }
 }
 
-fn battery_percent() -> Option<u32> {
-    let entries = fs::read_dir("/sys/class/power_supply").ok()?;
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with("BAT") {
-            continue;
-        }
-        if let Ok(text) = fs::read_to_string(entry.path().join("capacity")) {
-            if let Ok(value) = text.trim().parse::<u32>() {
-                return Some(value);
-            }
-        }
-    }
-    None
-}
-
-fn clock_strings() -> (String, String) {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0) as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe {
-        libc::localtime_r(&secs, &mut tm);
-    }
-    let months = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let month = months.get(tm.tm_mon as usize).copied().unwrap_or("Jan");
-    (
-        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min),
-        format!("{month} {:02}", tm.tm_mday),
-    )
-}
-
 struct DesktopApp {
     launcher_open: bool,
     start_search: String,
@@ -228,6 +225,12 @@ struct DesktopApp {
     clock: String,
     date: String,
     battery: Option<u32>,
+    battery_status: String,
+    battery_detail: String,
+    prefs: DesktopPrefs,
+    selected_icon: Option<AppId>,
+    select_all: bool,
+    context_menu: Option<(Pos2, Option<AppId>)>,
     last_tick: u64,
     terminal: InfinityTerminal,
     toast: Option<(String, Instant)>,
@@ -237,23 +240,37 @@ impl DesktopApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
-        let (clock, date) = clock_strings();
+        let prefs = system::load_prefs();
+        let (clock, date) = system::clock_strings(&prefs);
+        let battery = system::battery_info().and_then(|b| b.percent);
+        let battery_detail = system::battery_info()
+            .map(|b| b.detail)
+            .unwrap_or_else(|| "Running on AC power".to_string());
+        let battery_status = system::battery_info()
+            .map(|b| b.status)
+            .unwrap_or_else(|| "AC".to_string());
         Self {
             launcher_open: false,
             start_search: String::new(),
             focus_search: false,
             network_open: false,
             net: NetworkSnapshot::default(),
-            net_rx: None,
+            net_rx: Some(network::spawn_scan()),
             net_action_rx: None,
-            net_last_scan: None,
+            net_last_scan: Some(Instant::now()),
             net_selected: None,
             net_password: String::new(),
             net_message: None,
             net_busy: false,
             clock,
             date,
-            battery: battery_percent(),
+            battery,
+            battery_status,
+            battery_detail,
+            prefs,
+            selected_icon: None,
+            select_all: false,
+            context_menu: None,
             last_tick: 0,
             terminal: InfinityTerminal::new(),
             toast: None,
@@ -271,6 +288,7 @@ impl DesktopApp {
                     self.start_scan();
                 }
             }
+            AppId::Screenshot => self.screenshot_feedback(),
             other => launch_external(other),
         }
     }
@@ -309,12 +327,12 @@ impl DesktopApp {
                 self.net_last_scan = None;
             }
         }
-        if self.network_open
-            && self.net_rx.is_none()
+        let interval = if self.network_open { 10 } else { 20 };
+        if self.net_rx.is_none()
             && !self.net_busy
             && self
                 .net_last_scan
-                .map(|t| t.elapsed() > Duration::from_secs(10))
+                .map(|t| t.elapsed() > Duration::from_secs(interval))
                 .unwrap_or(true)
         {
             self.start_scan();
@@ -326,9 +344,6 @@ impl DesktopApp {
     }
 
     fn paint_wallpaper(&self, painter: &egui::Painter, rect: Rect) {
-        painter.rect_filled(rect, Rounding::ZERO, Color32::from_rgb(0x06, 0x09, 0x12));
-        // Soft blue-purple bloom shapes, Windows 11 style, drawn as layered solid
-        // translucent circles so the Pixman CPU renderer stays fast.
         fn bloom(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, layers: u32) {
             for i in 0..layers {
                 let t = i as f32 / layers as f32;
@@ -341,28 +356,80 @@ impl DesktopApp {
                 );
             }
         }
+        let id = self
+            .prefs
+            .wallpaper
+            .strip_prefix("image:")
+            .map(|_| "bloom")
+            .unwrap_or(self.prefs.wallpaper.as_str());
+        let (bg, c1, c2, c3) = match id {
+            "ocean" => (
+                Color32::from_rgb(0x04, 0x12, 0x20),
+                Color32::from_rgb(0x0B, 0x8F, 0xA6),
+                Color32::from_rgb(0x1D, 0x5F, 0xD8),
+                Color32::from_rgb(0x10, 0xB9, 0x8A),
+            ),
+            "sunset" => (
+                Color32::from_rgb(0x16, 0x08, 0x14),
+                Color32::from_rgb(0xF0, 0x6A, 0x3B),
+                Color32::from_rgb(0xC0, 0x3A, 0x8E),
+                Color32::from_rgb(0x5B, 0x2A, 0xA8),
+            ),
+            "aurora" => (
+                Color32::from_rgb(0x04, 0x13, 0x12),
+                Color32::from_rgb(0x1F, 0xC8, 0x8A),
+                Color32::from_rgb(0x2B, 0x8A, 0xE0),
+                Color32::from_rgb(0x7A, 0x4A, 0xE0),
+            ),
+            "lilac" => (
+                Color32::from_rgb(0x0F, 0x0A, 0x20),
+                Color32::from_rgb(0x8B, 0x5C, 0xF6),
+                Color32::from_rgb(0xE0, 0x6A, 0xC8),
+                Color32::from_rgb(0x4A, 0x5A, 0xE8),
+            ),
+            "graphite" => (
+                Color32::from_rgb(0x0C, 0x0F, 0x14),
+                Color32::from_rgb(0x3A, 0x44, 0x55),
+                Color32::from_rgb(0x26, 0x30, 0x40),
+                Color32::from_rgb(0x1B, 0x22, 0x2E),
+            ),
+            _ => (
+                Color32::from_rgb(0x06, 0x09, 0x12),
+                Color32::from_rgb(0x25, 0x63, 0xEB),
+                Color32::from_rgb(0x7C, 0x3A, 0xED),
+                Color32::from_rgb(0x0E, 0x74, 0x90),
+            ),
+        };
+        painter.rect_filled(rect, Rounding::ZERO, bg);
         let w = rect.width();
         let h = rect.height();
         bloom(
             painter,
             Pos2::new(rect.left() + w * 0.66, rect.top() + h * 0.50),
             h * 0.56,
-            Color32::from_rgb(0x25, 0x63, 0xEB),
+            c1,
             14,
         );
         bloom(
             painter,
             Pos2::new(rect.left() + w * 0.80, rect.top() + h * 0.72),
             h * 0.36,
-            Color32::from_rgb(0x7C, 0x3A, 0xED),
+            c2,
             10,
         );
         bloom(
             painter,
             Pos2::new(rect.left() + w * 0.20, rect.top() + h * 0.94),
             h * 0.42,
-            Color32::from_rgb(0x0E, 0x74, 0x90),
+            c3,
             10,
+        );
+        bloom(
+            painter,
+            Pos2::new(rect.left() + w * 0.30, rect.top() + h * 0.20),
+            h * 0.28,
+            c1,
+            8,
         );
         // Thin light ribbon accent.
         let p1 = Pos2::new(rect.left() + w * 0.42, rect.top() + h * 0.08);
@@ -377,10 +444,22 @@ impl DesktopApp {
     fn desktop_icon(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, app: &AppEntry, rect: Rect) {
         let resp = ui.interact(rect, egui::Id::new(("desktop-icon", app.name)), egui::Sense::click());
         let hovered = resp.hovered();
+        let selected = self.select_all || self.selected_icon == Some(app.id);
         let painter = ui.painter().clone();
-        if hovered {
-            painter.rect_filled(rect, Rounding::same(8.0), Color32::from_white_alpha(18));
-            painter.rect_stroke(rect, Rounding::same(8.0), Stroke::new(1.0, theme::BORDER));
+        if hovered || selected {
+            painter.rect_filled(rect, Rounding::same(8.0), Color32::from_white_alpha(22));
+            painter.rect_stroke(
+                rect,
+                Rounding::same(8.0),
+                Stroke::new(
+                    1.0,
+                    if selected {
+                        self.prefs.accent
+                    } else {
+                        theme::BORDER
+                    },
+                ),
+            );
         }
         let icon_rect = Rect::from_center_size(
             Pos2::new(rect.center().x, rect.top() + 30.0),
@@ -395,7 +474,18 @@ impl DesktopApp {
             Color32::from_rgb(0xEA, 0xEF, 0xF8),
         );
         if resp.clicked() {
+            self.context_menu = None;
+            self.selected_icon = Some(app.id);
+            self.select_all = false;
             self.open_app(ctx, app.id);
+        }
+        if resp.secondary_clicked() {
+            let pos = ui.ctx().input(|i| i.pointer.interact_pos()).unwrap_or(rect.center());
+            self.context_menu = Some((pos, Some(app.id)));
+            self.network_open = false;
+            self.launcher_open = false;
+            self.selected_icon = Some(app.id);
+            self.select_all = false;
         }
         if hovered {
             resp.on_hover_text(app.subtitle);
@@ -506,7 +596,7 @@ impl DesktopApp {
                         Vec2::new(14.0, 3.0),
                     ),
                     Rounding::same(1.5),
-                    theme::ACCENT_CYAN,
+                    self.prefs.accent,
                 );
             }
             if resp.clicked() {
@@ -531,8 +621,8 @@ impl DesktopApp {
         let mut right = bar.right() - 14.0;
         // Clock and date.
         let clock_rect = Rect::from_min_size(
-            Pos2::new(right - 66.0, bar.top() + 9.0),
-            Vec2::new(66.0, 38.0),
+            Pos2::new(right - 96.0, bar.top() + 9.0),
+            Vec2::new(96.0, 38.0),
         );
         p.text(
             Pos2::new(clock_rect.right(), clock_rect.top() + 9.0),
@@ -556,8 +646,13 @@ impl DesktopApp {
             None => "AC".to_string(),
         };
         let battery_rect = Rect::from_min_size(
-            Pos2::new(right - 64.0, center_y - 16.0),
-            Vec2::new(64.0, 32.0),
+            Pos2::new(right - 68.0, center_y - 16.0),
+            Vec2::new(68.0, 32.0),
+        );
+        let battery_resp = ui.interact(
+            battery_rect,
+            egui::Id::new("tb-battery"),
+            egui::Sense::hover(),
         );
         let bx = battery_rect.left() + 15.0;
         p.rect_stroke(
@@ -571,10 +666,17 @@ impl DesktopApp {
             theme::TEXT_DIM,
         );
         let fill_w = 12.0 * (self.battery.unwrap_or(100).min(100) as f32 / 100.0).max(0.15);
+        let battery_color = if self.battery.map(|p| p <= 20).unwrap_or(false) {
+            Color32::from_rgb(0xF8, 0x71, 0x71)
+        } else if self.battery_status.eq_ignore_ascii_case("Charging") {
+            self.prefs.accent
+        } else {
+            Color32::from_rgb(0x86, 0xEF, 0xAC)
+        };
         p.rect_filled(
             Rect::from_min_size(Pos2::new(bx - 8.0, center_y - 3.5), Vec2::new(fill_w, 7.0)),
             Rounding::same(1.5),
-            Color32::from_rgb(0x86, 0xEF, 0xAC),
+            battery_color,
         );
         p.text(
             Pos2::new(battery_rect.left() + 34.0, center_y),
@@ -583,6 +685,9 @@ impl DesktopApp {
             FontId::proportional(11.5),
             theme::TEXT,
         );
+        if battery_resp.hovered() {
+            battery_resp.on_hover_text(&self.battery_detail);
+        }
         right = battery_rect.left() - 6.0;
 
         // Volume glyph.
@@ -615,8 +720,8 @@ impl DesktopApp {
         draw_wifi_glyph(
             &p,
             Pos2::new(wifi_rect.left() + 18.0, wifi_rect.center().y + 2.0),
-            if self.net.connected_ssid.is_some() {
-                theme::ACCENT_CYAN
+            if self.net.connected_ssid.is_some() || self.net.connected_wired.is_some() {
+                self.prefs.accent
             } else {
                 theme::TEXT_DIM
             },
@@ -798,6 +903,7 @@ impl DesktopApp {
         );
 
         let mut refresh = false;
+        let mut enable_wifi = false;
         let mut select: Option<WifiNetwork> = None;
         let mut connect: Option<(String, Option<String>)> = None;
         let mut disconnect: Option<String> = None;
@@ -821,7 +927,7 @@ impl DesktopApp {
                     .show(ui, |ui| {
                         ui.set_width(width - 32.0);
                         ui.horizontal(|ui| {
-                            draw_wifi_glyph_static(ui, 20.0, theme::ACCENT_CYAN);
+                            draw_wifi_glyph_static(ui, 20.0, self.prefs.accent);
                             ui.label(RichText::new("Network & Wi-Fi").size(15.0).strong());
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.small_button("✕").clicked() {
@@ -833,14 +939,22 @@ impl DesktopApp {
 
                         let status = if let Some(ssid) = &snapshot.connected_ssid {
                             format!("Connected to {ssid}")
+                        } else if let Some(wired) = &snapshot.connected_wired {
+                            format!("Ethernet connected: {wired}")
                         } else if snapshot.available {
-                            "Not connected to Wi-Fi".to_string()
+                            if snapshot.wifi_enabled {
+                                "Not connected to Wi-Fi".to_string()
+                            } else {
+                                "Wi-Fi is turned off".to_string()
+                            }
                         } else {
                             "NetworkManager is starting…".to_string()
                         };
+                        let connected = snapshot.connected_ssid.is_some()
+                            || snapshot.connected_wired.is_some();
                         ui.label(
-                            RichText::new(status).color(if snapshot.connected_ssid.is_some() {
-                                theme::ACCENT_CYAN
+                            RichText::new(status).color(if connected {
+                                self.prefs.accent
                             } else {
                                 theme::TEXT_DIM
                             }),
@@ -853,6 +967,27 @@ impl DesktopApp {
                                         .color(theme::TEXT_DIM)
                                         .size(11.0),
                                 );
+                            }
+                        }
+                        if snapshot.available && !snapshot.has_wifi {
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("No Wi-Fi adapter was detected. Check the adapter and restart.")
+                                    .color(theme::TEXT_DIM)
+                                    .size(11.0),
+                            );
+                        }
+                        if snapshot.available && snapshot.has_wifi && !snapshot.wifi_enabled {
+                            ui.add_space(4.0);
+                            if ui
+                                .add_enabled(
+                                    !busy,
+                                    egui::Button::new(RichText::new("Turn Wi-Fi on").strong())
+                                        .fill(theme::ACCENT_BLUE),
+                                )
+                                .clicked()
+                            {
+                                enable_wifi = true;
                             }
                         }
                         ui.add_space(6.0);
@@ -893,8 +1028,17 @@ impl DesktopApp {
                             .show(ui, |ui| {
                                 if snapshot.networks.is_empty() {
                                     ui.add_space(12.0);
+                                    let empty = if !snapshot.available {
+                                        "NetworkManager is starting…"
+                                    } else if !snapshot.has_wifi {
+                                        "No Wi-Fi hardware found. Ethernet works automatically."
+                                    } else if !snapshot.wifi_enabled {
+                                        "Wi-Fi is turned off. Use Turn Wi-Fi on above."
+                                    } else {
+                                        "No Wi-Fi networks found. Move closer and click Refresh."
+                                    };
                                     ui.label(
-                                        RichText::new("No Wi-Fi networks found. Click Refresh.")
+                                        RichText::new(empty)
                                             .color(theme::TEXT_DIM)
                                             .size(12.0),
                                     );
@@ -1023,6 +1167,15 @@ impl DesktopApp {
             self.net_last_scan = None;
             self.start_scan();
         }
+        if enable_wifi && self.net_action_rx.is_none() {
+            self.net_busy = true;
+            self.net_message = Some("Turning Wi-Fi on…".to_string());
+            let (tx_res, rx_res) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx_res.send(network::enable_wifi());
+            });
+            self.net_action_rx = Some(rx_res);
+        }
         if let Some(net) = select {
             if self.net_selected.as_deref() == Some(net.ssid.as_str()) {
                 self.net_selected = None;
@@ -1056,6 +1209,130 @@ impl DesktopApp {
             }
         }
     }
+
+    fn screenshot_feedback(&mut self) {
+        launch_external(AppId::Screenshot);
+        let stamp = system::clock_strings(&self.prefs).0.replace(':', "-");
+        self.show_toast(&format!("Screenshot saved in Pictures (around {stamp})"));
+    }
+
+    fn create_new_item(&mut self, directory: bool) {
+        let desktop = "/home/live/Desktop";
+        let _ = fs::create_dir_all(desktop);
+        let base = if directory { "New Folder" } else { "New Document" };
+        let ext = if directory { "" } else { ".txt" };
+        let mut index = 1;
+        let path = loop {
+            let candidate = if index == 1 {
+                format!("{desktop}/{base}{ext}")
+            } else {
+                format!("{desktop}/{base} {index}{ext}")
+            };
+            if !std::path::Path::new(&candidate).exists() {
+                break candidate;
+            }
+            index += 1;
+        };
+        let result = if directory {
+            fs::create_dir_all(&path)
+        } else {
+            fs::write(&path, b"")
+        };
+        match result {
+            Ok(_) => {
+                if let Some(name) = std::path::Path::new(&path).file_name() {
+                    self.show_toast(&format!("Created {}", name.to_string_lossy()));
+                }
+            }
+            Err(err) => self.show_toast(&format!("Could not create item: {err}")),
+        }
+    }
+
+    fn draw_context_menu(&mut self, ctx: &egui::Context, screen: Rect) {
+        let Some((raw_pos, target)) = self.context_menu.clone() else {
+            return;
+        };
+        let width = 232.0;
+        let height = if target.is_some() { 104.0 } else { 314.0 };
+        let pos = Pos2::new(
+            raw_pos.x.clamp(8.0, (screen.right() - width - 8.0).max(8.0)),
+            raw_pos.y.clamp(8.0, (screen.bottom() - TASKBAR_H - height - 8.0).max(8.0)),
+        );
+        let mut action: Option<&'static str> = None;
+        egui::Area::new(egui::Id::new("desktop-context-menu"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(Color32::from_rgb(0x14, 0x18, 0x23))
+                    .rounding(Rounding::same(10.0))
+                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .shadow(theme::popup_shadow())
+                    .inner_margin(egui::Margin::symmetric(6.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 12.0);
+                        let mut item = |ui: &mut egui::Ui, label: &str, key: &'static str| {
+                            let resp = ui.add_sized(
+                                [ui.available_width(), 32.0],
+                                egui::Button::new(RichText::new(label).size(12.5))
+                                    .fill(Color32::TRANSPARENT)
+                                    .rounding(Rounding::same(6.0)),
+                            );
+                            if resp.clicked() {
+                                action = Some(key);
+                            }
+                        };
+                        if let Some(id) = target {
+                            let name = app_entry(id).name;
+                            item(ui, &format!("Open {name}"), "open");
+                            item(ui, "Select", "select");
+                        } else {
+                            item(ui, "New folder", "new_folder");
+                            item(ui, "New document", "new_doc");
+                            item(ui, "Open Terminal", "terminal");
+                            item(ui, "Select all", "select_all");
+                            item(ui, "Change wallpaper", "wallpaper");
+                            item(ui, "Display settings", "settings");
+                            item(ui, "Take screenshot", "screenshot");
+                            item(ui, "Refresh desktop", "refresh");
+                        }
+                    });
+            });
+        if let Some(key) = action {
+            self.context_menu = None;
+            match key {
+                "open" => {
+                    if let Some(id) = target {
+                        self.open_app(ctx, id);
+                    }
+                }
+                "select" => {
+                    self.selected_icon = target;
+                    self.select_all = false;
+                }
+                "new_folder" => self.create_new_item(true),
+                "new_doc" => self.create_new_item(false),
+                "terminal" => {
+                    self.launcher_open = false;
+                    self.network_open = false;
+                    self.terminal.open_window(ctx);
+                }
+                "select_all" => {
+                    self.select_all = true;
+                }
+                "wallpaper" | "settings" => {
+                    launch_external(AppId::Settings);
+                }
+                "screenshot" => self.screenshot_feedback(),
+                "refresh" => {
+                    self.select_all = false;
+                    self.selected_icon = None;
+                    self.show_toast("Desktop refreshed");
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 impl eframe::App for DesktopApp {
@@ -1066,10 +1343,19 @@ impl eframe::App for DesktopApp {
             .unwrap_or(0);
         if now != self.last_tick {
             self.last_tick = now;
-            let (clock, date) = clock_strings();
+            self.prefs = system::load_prefs();
+            let (clock, date) = system::clock_strings(&self.prefs);
             self.clock = clock;
             self.date = date;
-            self.battery = battery_percent();
+            if let Some(info) = system::battery_info() {
+                self.battery = info.percent;
+                self.battery_status = info.status;
+                self.battery_detail = info.detail;
+            } else {
+                self.battery = None;
+                self.battery_status = "AC".to_string();
+                self.battery_detail = "Running on AC power".to_string();
+            }
         }
         // Ctrl+Shift+Esc opens Infinity Task Manager (like Windows).
         let task_manager_hotkey = ctx.input_mut(|i| {
@@ -1095,12 +1381,38 @@ impl eframe::App for DesktopApp {
             .show(ctx, |ui| {
                 let screen = ui.max_rect();
                 self.paint_wallpaper(ui.painter(), screen);
+                if let Some(path) = self.prefs.wallpaper.strip_prefix("image:") {
+                    if std::path::Path::new(path).is_file() {
+                        ui.put(
+                            screen,
+                            egui::Image::new(format!("file://{path}"))
+                                .fit_to_exact_size(screen.size()),
+                        );
+                    }
+                }
 
                 // Clicking the desktop closes the Start menu and Wi-Fi panel.
-                let bg = ui.interact(screen, egui::Id::new("desktop-bg"), egui::Sense::click());
+                let bg = ui.interact(
+                    screen,
+                    egui::Id::new("desktop-bg"),
+                    egui::Sense::click(),
+                );
                 if bg.clicked() {
                     self.launcher_open = false;
                     self.network_open = false;
+                    self.context_menu = None;
+                    self.selected_icon = None;
+                    self.select_all = false;
+                }
+                if bg.secondary_clicked() {
+                    let pos = ctx
+                        .input(|i| i.pointer.interact_pos())
+                        .unwrap_or_else(|| Pos2::new(screen.center().x, screen.center().y));
+                    self.context_menu = Some((pos, None));
+                    self.launcher_open = false;
+                    self.network_open = false;
+                    self.selected_icon = None;
+                    self.select_all = false;
                 }
 
                 self.draw_desktop_icons(ui, ctx, screen);
@@ -1112,9 +1424,10 @@ impl eframe::App for DesktopApp {
         let terminal_focus = !self.launcher_open && !self.network_open;
         self.terminal.draw(ctx, ctx.screen_rect(), terminal_focus);
 
-        // Start menu and Wi-Fi panel float above everything else.
+        // Start menu, Wi-Fi panel and context menu float above everything else.
         self.draw_start_menu(ctx, ctx.screen_rect());
         self.draw_network_panel(ctx, ctx.screen_rect());
+        self.draw_context_menu(ctx, ctx.screen_rect());
 
         // Toast notification (e.g. Wi-Fi connected).
         if let Some((msg, _)) = &self.toast {
@@ -1143,103 +1456,22 @@ impl eframe::App for DesktopApp {
 }
 
 fn paint_app_icon(ui: &egui::Ui, rect: Rect, icon: IconKind) {
-    match icon {
-        IconKind::Terminal => {
-            egui::Image::new(egui::include_image!("../assets/infinity-terminal.png"))
-                .rounding((rect.width() * 0.2).min(9.0))
-                .paint_at(ui, rect);
-        }
-        other => {
-            let p = ui.painter();
-            let (fill, glyph) = match other {
-                IconKind::Files => (Color32::from_rgb(0xE8, 0x9B, 0x1C), "▰"),
-                IconKind::Brave => (Color32::from_rgb(0xFB, 0x54, 0x2B), "B"),
-                IconKind::ThisPc => (Color32::from_rgb(0x1F, 0x6F, 0xEB), "▣"),
-                IconKind::Network => (Color32::from_rgb(0x0E, 0x8F, 0xC9), "◎"),
-                IconKind::Monitor => (Color32::from_rgb(0xDD, 0x5B, 0x20), "▥"),
-                IconKind::Trash => (Color32::from_rgb(0x47, 0x55, 0x69), "▤"),
-                IconKind::Terminal => unreachable!(),
-            };
-            let rounding = (rect.width() * 0.22).min(10.0);
-            p.rect_filled(rect, Rounding::same(rounding), fill);
-            p.rect_stroke(
-                rect,
-                Rounding::same(rounding),
-                Stroke::new(1.0, Color32::from_white_alpha(42)),
-            );
-            // Simple clean symbolic drawing on the tile.
-            let c = rect.center();
-            let s = rect.width();
-            match other {
-                IconKind::Files => {
-                    // Folder.
-                    let body = Rect::from_center_size(c + Vec2::new(0.0, s * 0.05), Vec2::new(s * 0.52, s * 0.34));
-                    let tab = Rect::from_min_size(
-                        Pos2::new(body.left(), body.top() - s * 0.10),
-                        Vec2::new(s * 0.24, s * 0.10),
-                    );
-                    p.rect_filled(tab, Rounding::same(s * 0.03), Color32::from_rgb(0xFD, 0xE6, 0x8A));
-                    p.rect_filled(body, Rounding::same(s * 0.05), Color32::from_rgb(0xFD, 0xE6, 0x8A));
-                }
-                IconKind::Brave => {
-                    p.text(
-                        c,
-                        Align2::CENTER_CENTER,
-                        "B",
-                        FontId::proportional(s * 0.52),
-                        Color32::WHITE,
-                    );
-                }
-                IconKind::ThisPc => {
-                    let screen_r = Rect::from_center_size(c - Vec2::new(0.0, s * 0.06), Vec2::new(s * 0.56, s * 0.38));
-                    p.rect_stroke(screen_r, Rounding::same(s * 0.05), Stroke::new(s * 0.055, Color32::WHITE));
-                    p.rect_filled(
-                        Rect::from_center_size(c + Vec2::new(0.0, s * 0.18), Vec2::new(s * 0.34, s * 0.045)),
-                        Rounding::same(1.0),
-                        Color32::WHITE,
-                    );
-                }
-                IconKind::Network => {
-                    // Globe.
-                    p.circle_stroke(c, s * 0.26, Stroke::new(s * 0.05, Color32::WHITE));
-                    p.circle_stroke(c, s * 0.13, Stroke::new(s * 0.04, Color32::WHITE));
-                    p.line_segment(
-                        [c + Vec2::new(-s * 0.26, 0.0), c + Vec2::new(s * 0.26, 0.0)],
-                        Stroke::new(s * 0.04, Color32::WHITE),
-                    );
-                }
-                IconKind::Monitor => {
-                    for (i, h) in [0.18_f32, 0.30, 0.24].iter().enumerate() {
-                        let bar = Rect::from_min_size(
-                            Pos2::new(c.x - s * 0.20 + i as f32 * s * 0.15, c.y + s * 0.18 - s * h),
-                            Vec2::new(s * 0.09, s * h),
-                        );
-                        p.rect_filled(bar, Rounding::same(s * 0.02), Color32::WHITE);
-                    }
-                }
-                IconKind::Trash => {
-                    let body = Rect::from_center_size(c + Vec2::new(0.0, s * 0.07), Vec2::new(s * 0.36, s * 0.42));
-                    p.rect_filled(body, Rounding::same(s * 0.05), Color32::from_white_alpha(235));
-                    p.rect_filled(
-                        Rect::from_center_size(c - Vec2::new(0.0, s * 0.19), Vec2::new(s * 0.44, s * 0.07)),
-                        Rounding::same(s * 0.03),
-                        Color32::from_white_alpha(235),
-                    );
-                    for dx in [-s * 0.08, s * 0.0, s * 0.08] {
-                        p.line_segment(
-                            [
-                                c + Vec2::new(dx, -s * 0.02),
-                                c + Vec2::new(dx, s * 0.18),
-                            ],
-                            Stroke::new(s * 0.035, Color32::from_rgb(0x47, 0x55, 0x69)),
-                        );
-                    }
-                }
-                IconKind::Terminal => unreachable!(),
-            }
-            let _ = glyph;
-        }
-    }
+    let source = match icon {
+        IconKind::Terminal => egui::include_image!("../assets/infinity-terminal.png"),
+        IconKind::Files => egui::include_image!("../assets/files.png"),
+        IconKind::Brave => egui::include_image!("../assets/brave.png"),
+        IconKind::ThisPc => egui::include_image!("../assets/thispc.png"),
+        IconKind::Network => egui::include_image!("../assets/network.png"),
+        IconKind::Monitor => egui::include_image!("../assets/monitor.png"),
+        IconKind::Store => egui::include_image!("../assets/store.png"),
+        IconKind::Settings => egui::include_image!("../assets/settings.png"),
+        IconKind::Screenshot => egui::include_image!("../assets/screenshot.png"),
+        IconKind::Trash => egui::include_image!("../assets/trash.png"),
+    };
+    egui::Image::new(source)
+        .fit_to_exact_size(rect.size())
+        .rounding((rect.width() * 0.2).min(10.0))
+        .paint_at(ui, rect);
 }
 
 fn draw_wifi_glyph(p: &egui::Painter, base: Pos2, color: Color32) {

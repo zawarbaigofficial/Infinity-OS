@@ -13,17 +13,60 @@
     <adaptiveSync>no</adaptiveSync>
   </core>
 
+  <!-- App windows open as normal Windows 11 styled windows, not full screen. -->
+  <regions>
+    <region name="app-window" x="14%" y="10%" width="72%" height="76%" />
+    <region name="task-window" x="18%" y="12%" width="64%" height="70%" />
+  </regions>
+
+  <!-- Mouse, touchpad and pointer settings are edited by Infinity Settings. -->
+  <libinput>
+    <device category="touch">
+      <naturalScroll>no</naturalScroll>
+      <tap>yes</tap>
+    </device>
+    <device category="mouse">
+      <naturalScroll>no</naturalScroll>
+    </device>
+  </libinput>
+
   <keyboard>
     <default />
     <keybind key="W-f"><action name="Execute" command="infinity-file-manager /home/live" /></keybind>
+    <keybind key="W-e"><action name="Execute" command="infinity-settings" /></keybind>
     <keybind key="W-m"><action name="Execute" command="infinity-task-manager" /></keybind>
     <keybind key="C-S-Escape"><action name="Execute" command="infinity-task-manager" /></keybind>
     <keybind key="W-b"><action name="Execute" command="brave-browser" /></keybind>
     <keybind key="W-q"><action name="Close" /></keybind>
+    <keybind key="Print"><action name="Execute" command="infinity-screenshot" /></keybind>
     <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="A-F4"><action name="Close" /></keybind>
     <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
     <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
-    <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
-    <keybind key="W-d"><action name="Execute" command="wtype -P super -P d 2>/dev/null || true" /></keybind>
+    <keybind key="W-Up"><action name="SnapToEdge" direction="up" /></keybind>
+    <keybind key="W-Down"><action name="SnapToEdge" direction="down" /></keybind>
+    <keybind key="W-a"><action name="ToggleMaximize" /></keybind>
+    <keybind key="W-d"><action name="ToggleShowDesktop" /></keybind>
   </keyboard>
+
+  <windowRules>
+    <windowRule title="Infinity Task Manager*" serverDecoration="yes">
+      <action name="SnapToRegion" region="app-window" />
+    </windowRule>
+    <windowRule identifier="infinity-task-manager" serverDecoration="yes">
+      <action name="SnapToRegion" region="app-window" />
+    </windowRule>
+    <windowRule title="Infinity File Manager*" serverDecoration="yes">
+      <action name="SnapToRegion" region="app-window" />
+    </windowRule>
+    <windowRule title="Infinity File Manager" serverDecoration="yes">
+      <action name="SnapToRegion" region="app-window" />
+    </windowRule>
+    <windowRule title="Settings" serverDecoration="yes">
+      <action name="SnapToRegion" region="app-window" />
+    </windowRule>
+    <windowRule title="Infinity Store" serverDecoration="yes">
+      <action name="SnapToRegion" region="app-window" />
+    </windowRule>
+  </windowRules>
 </openbox_config>

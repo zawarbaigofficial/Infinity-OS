@@ -1,23 +1,32 @@
 # Infinity OS
 
 Infinity OS is a lightweight x86_64 Linux live system for laptops and USB flash
-drives. It boots straight into a native Rust desktop with a modern Windows 11
-style: bloom wallpaper, desktop shortcuts, centered taskbar, Start menu, Wi-Fi
-panel and a built-in tabbed terminal.
+drives, built on the **Ubuntu 26.04 LTS (resolute)** archive. It boots straight
+into a native Rust desktop with a modern Windows 11 style: wallpapers,
+personalization, desktop shortcuts, centered taskbar, Start menu, real Wi-Fi and
+Ethernet, battery/time status, right-click desktop menu, screenshots, a full
+Settings app, Infinity Store (APT) and a built-in tabbed terminal.
+
+Inside the terminal `sudo apt update`, `sudo apt upgrade` and
+`sudo apt install <package>` work against the Ubuntu 26.04 LTS repositories.
 
 | App | What it does | Source |
 | --- | --- | --- |
-| **Infinity Desktop** | Native Rust desktop shell (egui/eframe): wallpaper, shortcuts, taskbar, Start menu, Wi-Fi panel | `rust-os/crates/infinity-desktop` |
+| **Infinity Desktop** | Native Rust desktop shell (egui/eframe): wallpapers, accent colours, shortcuts, taskbar, Start menu, quick settings, Wi-Fi/Ethernet panel, context menu | `rust-os/crates/infinity-desktop` |
 | **Infinity Terminal** | Integrated multi-tab terminal (egui_term + real PTY, `xterm-256color`, tabbed, copy/paste) | `rust-os/crates/infinity-desktop` + vendored `egui_term` |
 | **Infinity File Manager** | Modern two-pane file manager (Rust + Slint) | [zawarbaigofficial/Infinity-File-Manager](https://github.com/zawarbaigofficial/Infinity-File-Manager) |
 | **Brave Browser** | Default web browser | [brave/brave-browser](https://github.com/brave/brave-browser) |
-| **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage. Opens with `Ctrl+Shift+Esc` and auto-updates from its GitHub releases | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
-| **NetworkManager** | Wi-Fi and network connections (used by the desktop Wi-Fi panel) | Ubuntu package |
+| **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage. Opens in a window with `Ctrl+Shift+Esc` and auto-updates from its GitHub releases | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
+| **Infinity Settings** | Real settings app: system, personalization (wallpaper/accent), network, devices, apps, accounts, time/language, keyboard, mouse/touchpad, privacy, firewall and Ubuntu updates | `rust-os/crates/infinity-control` |
+| **Infinity Store** | APT software store: featured apps, search, install/remove, updates from Ubuntu 26.04 LTS | `rust-os/crates/infinity-control` |
+| **Screenshot** | Wayland screen capture with `grim` to `/home/live/Pictures` (Print key or desktop menu) | `grim` + `desktop/infinity-screenshot.sh` |
+| **NetworkManager** | Real Wi-Fi/Ethernet connections from Ubuntu 26.04 LTS, used by the desktop panel and Settings | Ubuntu package |
 | **infinity-init** | PID 1 init (mounts, zram, coldplug, session) | Infinity OS crate |
 | **udev-rs** | Plug-and-play driver probe from `sysfs` | Infinity OS crate |
 
 The desktop is labwc (Wayland compositor) running `infinity-desktop`, built with
-egui/eframe 0.29. The bootloader is Limine, hybrid UEFI and BIOS.
+egui/eframe 0.29. XWayland is enabled so Wine and other X11 apps run on the
+Wayland session. The bootloader is Limine, hybrid UEFI and BIOS.
 
 ## Get the ISO from GitHub Actions
 
@@ -36,7 +45,7 @@ headless QEMU boot test. The run shows the live boot lines (`live image found`,
 
 ```bash
 lsblk                                  # find your USB device, e.g. /dev/sdb
-sudo dd if=infinity-os-1.4-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
+sudo dd if=infinity-os-1.5-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
 Boot the laptop from the stick with its boot menu key (F12, F11, F9 or Esc).
@@ -66,9 +75,11 @@ sudo ./build-live-iso.sh
 The script does five things:
 
 1. Builds the Rust workspace (`cargo build --workspace --release`).
-2. Runs `debootstrap` minbase only — no packages are installed inside the image.
-3. Copies the desktop runtime (labwc, seatd, NetworkManager), the Infinity
-   binaries and every shared library they need from the build host.
+2. Runs `debootstrap` for Ubuntu 26.04 LTS (resolute) and links the APT sources
+   to `resolute`, `resolute-updates`, `resolute-backports` and `resolute-security`.
+3. Installs the Ubuntu runtime packages inside the rootfs (NetworkManager,
+   wpa_supplicant, D-Bus, sudo, ufw, grim, XWayland, tzdata, curl) and copies the
+   desktop runtime, the Infinity binaries and their shared libraries.
 4. Takes the kernel, modules and firmware, then packs `LiveOS/squashfs.img` and
    an initramfs with exactly the modules the live boot needs (storage, ISO9660,
    squashfs, overlay, loop).
@@ -113,5 +124,18 @@ build-live-iso.sh          ISO builder (local and CI)
   `Ctrl+Shift+Esc` opens it from the desktop and from any labwc window.
 - **Brave Browser** is extracted from the official Brave Debian package and set
   as the default browser for `http`, `https` and `text/html`.
-- **NetworkManager** is started by the live session; the desktop Wi-Fi panel
-  uses `nmcli` to scan and connect.
+- **NetworkManager** is started by the live session; the desktop panel and
+  Settings use `nmcli` to scan, connect and control the Wi-Fi radio. The session
+  unblocks the radio with `rfkill` and logs Wi-Fi state to the serial console.
+- **Battery and clock** read `/sys/class/power_supply` and the system timezone.
+  The clock syncs from an HTTPS time server once the network connects.
+- **APT / Ubuntu 26.04 LTS**: `sudo apt update`, `sudo apt upgrade` and
+  `sudo apt install` work in Infinity Terminal; Infinity Store uses the same APT
+  archive.
+- **XWayland** is available for Wine (`sudo apt install wine` or install Wine
+  from Infinity Store). Waydroid needs a binder-enabled kernel and is not
+  preinstalled on the default mainline kernel.
+- **Ubuntu Cinnamon features** such as a Settings app, personalization, desktop
+  right-click actions, screenshots, windowed apps and a software store are
+  implemented natively in Rust in this repository, so they work with the
+  Wayland/labwc desktop instead of replacing it with Cinnamon/Muffin.

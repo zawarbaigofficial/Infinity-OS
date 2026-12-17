@@ -4,12 +4,14 @@ The native parts of Infinity OS. Everything here is Rust and x86_64 Linux.
 
 | Crate | Purpose |
 | --- | --- |
-| `crates/infinity-desktop` | Native desktop shell (`eframe`/`egui` 0.29): Windows 11 style theme, wallpaper, desktop shortcuts, taskbar, Start menu, Wi-Fi panel and the integrated **Infinity Terminal** (tabs, PTY, custom chrome) |
+| `crates/infinity-desktop` | Native desktop shell (`eframe`/`egui` 0.29): Windows 11 style theme, wallpapers, accent colour, desktop shortcuts, taskbar, Start menu, context menu, Wi-Fi/Ethernet panel, screenshot and the integrated **Infinity Terminal** (tabs, PTY, custom chrome) |
+| `crates/infinity-control` | Native control apps: **Infinity Settings** (`infinity-settings`) and **Infinity Store** (`infinity-store`, APT) |
 | `crates/egui_term` | Vendored `egui_term` (MIT) pinned to `egui 0.29`; provides the terminal widget, PTY backend and alacritty renderer |
 | `crates/infinity-init` | PID 1: mounts `/proc`, `/sys`, `/dev`, `/dev/shm`, `/run`, configures `zram0`, runs the coldplug probe, starts the desktop session, reaps children |
 | `crates/udev-rs` | `sysfs`/`modalias` plug-and-play driver probe (PCIe, USB, I2C, ACPI) |
 
-The terminal icon lives in `crates/infinity-desktop/assets/infinity-terminal.png`.
+App icons live in `crates/infinity-desktop/assets/` (terminal, files, Brave, Task
+Manager, Store, Settings, Network, Screenshot, This PC, Recycle Bin).
 
 Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 
@@ -19,13 +21,18 @@ Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 - **Infinity Task Manager** — latest release AppImage from
   <https://github.com/zawarbaigofficial/Infinity-Task-Manager>; the image ships
   an auto-update helper and binds `Ctrl+Shift+Esc`.
-- **NetworkManager** — host package copied into the image; the desktop Wi-Fi
-  panel uses `nmcli` to scan, connect and disconnect.
+- **NetworkManager** — Ubuntu 26.04 LTS package installed inside the rootfs; the
+  desktop panel and Settings use `nmcli` to scan, connect and control Wi-Fi.
+- **Screenshot / time sync** — `desktop/infinity-screenshot.sh` (grim) and
+  `desktop/time-sync.sh` (HTTPS clock sync).
+- **Ubuntu 26.04 LTS APT** — `/etc/apt/sources.list.d/ubuntu.sources` points to
+  `resolute`, updates, backports and security; `sudo apt` works in the terminal.
 
 Support files:
 
 - `desktop/` — labwc configuration and the live session script (sets
-  `TERM=xterm-256color`, starts dbus, NetworkManager, seatd and labwc)
+  `TERM=xterm-256color`, unblocks Wi-Fi, starts dbus, NetworkManager, time sync,
+  seatd and labwc with XWayland enabled)
 - `boot/limine.conf` — Limine 8.x menu and kernel command lines
 - `boot/initramfs-init.sh` — stage 1 live boot: finds `LiveOS/squashfs.img`,
   builds the RAM overlay, switches root

@@ -1,0 +1,1044 @@
+//! Infinity Settings — native Rust settings app for Infinity OS.
+//!
+//! Real system integration: wallpaper and accent, Ubuntu APT sources and
+//! updates, NetworkManager Wi-Fi, firewall (ufw), timezone and time sync,
+//! keyboard layout, mouse/touchpad, hostname, account password, devices.
+#![allow(float_literal_f32_fallback)]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke};
+
+use infinity_control::*;
+
+extern "C" {
+    fn tzset();
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    System,
+    Personalization,
+    Network,
+    Devices,
+    Apps,
+    Accounts,
+    TimeLanguage,
+    Keyboard,
+    Mouse,
+    Privacy,
+    Firewall,
+    About,
+}
+
+impl Section {
+    const ALL: &'static [Section] = &[
+        Section::System,
+        Section::Personalization,
+        Section::Network,
+        Section::Devices,
+        Section::Apps,
+        Section::Accounts,
+        Section::TimeLanguage,
+        Section::Keyboard,
+        Section::Mouse,
+        Section::Privacy,
+        Section::Firewall,
+        Section::About,
+    ];
+    fn label(self) -> &'static str {
+        match self {
+            Section::System => "System",
+            Section::Personalization => "Personalization",
+            Section::Network => "Network & internet",
+            Section::Devices => "Bluetooth & devices",
+            Section::Apps => "Apps",
+            Section::Accounts => "Accounts",
+            Section::TimeLanguage => "Time & language",
+            Section::Keyboard => "Keyboard",
+            Section::Mouse => "Mouse & touchpad",
+            Section::Privacy => "Privacy & security",
+            Section::Firewall => "Firewall & updates",
+            Section::About => "About",
+        }
+    }
+    fn glyph(self) -> &'static str {
+        match self {
+            Section::System => "▣",
+            Section::Personalization => "◈",
+            Section::Network => "◎",
+            Section::Devices => "⌘",
+            Section::Apps => "▦",
+            Section::Accounts => "♙",
+            Section::TimeLanguage => "◷",
+            Section::Keyboard => "⌨",
+            Section::Mouse => "◉",
+            Section::Privacy => "◈",
+            Section::Firewall => "▤",
+            Section::About => "∞",
+        }
+    }
+}
+
+const WALLPAPERS: &[(&str, &str, Color32)] = &[
+    ("bloom", "Bloom (default)", Color32::from_rgb(0x25, 0x63, 0xEB)),
+    ("ocean", "Ocean", Color32::from_rgb(0x0B, 0x8F, 0xA6)),
+    ("sunset", "Sunset", Color32::from_rgb(0xE0, 0x6A, 0x3B)),
+    ("aurora", "Aurora", Color32::from_rgb(0x3A, 0xB8, 0x7A)),
+    ("lilac", "Lilac", Color32::from_rgb(0x8B, 0x5C, 0xF6)),
+    ("graphite", "Graphite", Color32::from_rgb(0x3A, 0x44, 0x55)),
+];
+
+const ACCENTS: &[(&str, &str, Color32)] = &[
+    ("cyan", "Cyan", Color32::from_rgb(0x63, 0xE2, 0xFF)),
+    ("blue", "Blue", Color32::from_rgb(0x3B, 0x82, 0xF6)),
+    ("purple", "Purple", Color32::from_rgb(0xA7, 0x7B, 0xFF)),
+    ("green", "Green", Color32::from_rgb(0x4A, 0xDE, 0x80)),
+    ("orange", "Orange", Color32::from_rgb(0xFB, 0x92, 0x3C)),
+    ("pink", "Pink", Color32::from_rgb(0xF4, 0x72, 0xB6)),
+];
+
+const TIMEZONES: &[&str] = &[
+    "Etc/UTC",
+    "Asia/Dhaka",
+    "Asia/Kolkata",
+    "Asia/Karachi",
+    "Asia/Dubai",
+    "Asia/Singapore",
+    "Asia/Tokyo",
+    "Europe/London",
+    "Europe/Berlin",
+    "Europe/Paris",
+    "America/New_York",
+    "America/Chicago",
+    "America/Los_Angeles",
+    "Australia/Sydney",
+];
+
+const LAYOUTS: &[(&str, &str)] = &[
+    ("us", "English (US)"),
+    ("gb", "English (UK)"),
+    ("bd", "Bangla"),
+    ("in", "English (India)"),
+    ("de", "German"),
+    ("fr", "French"),
+    ("es", "Spanish"),
+    ("se", "Swedish"),
+    ("ru", "Russian"),
+    ("jp", "Japanese"),
+    ("arabic", "Arabic"),
+];
+
+const LANGUAGES: &[(&str, &str)] = &[
+    ("en_US.UTF-8", "English (United States)"),
+    ("en_GB.UTF-8", "English (United Kingdom)"),
+    ("bn_BD.UTF-8", "বাংলা (Bangladesh)"),
+    ("hi_IN.UTF-8", "हिन्दी (India)"),
+    ("de_DE.UTF-8", "Deutsch"),
+    ("fr_FR.UTF-8", "Français"),
+    ("es_ES.UTF-8", "Español"),
+];
+
+struct SettingsApp {
+    section: Section,
+    config: BTreeMap<String, String>,
+    wallpaper: String,
+    accent: String,
+    timezone: String,
+    language: String,
+    layout: String,
+    cursor_size: u32,
+    natural_scroll: bool,
+    tap_click: bool,
+    hostname: String,
+    image_path: String,
+    password: String,
+    camera: bool,
+    microphone: bool,
+    location: bool,
+    net_text: String,
+    devices_text: String,
+    firewall_text: String,
+    firewall_on: bool,
+    apps_text: String,
+    job_log: String,
+    job_rx: Option<Receiver<String>>,
+    busy: bool,
+    status: String,
+}
+
+impl SettingsApp {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        apply_theme(&cc.egui_ctx);
+        egui_extras::install_image_loaders(&cc.egui_ctx);
+        let config = read_config();
+        let wallpaper = config_value(&config, "wallpaper", "bloom");
+        let image_path = wallpaper
+            .strip_prefix("image:")
+            .unwrap_or("")
+            .to_string();
+        let hostname = read_trim("/etc/hostname");
+        let mut app = Self {
+            section: Section::System,
+            accent: config_value(&config, "accent", "cyan"),
+            timezone: config_value(&config, "timezone", "Etc/UTC"),
+            language: config_value(&config, "language", "en_US.UTF-8"),
+            layout: config_value(&config, "keyboard_layout", "us"),
+            cursor_size: config_value(&config, "cursor_size", "24")
+                .parse()
+                .unwrap_or(24),
+            natural_scroll: config_value(&config, "natural_scroll", "false") == "true",
+            tap_click: config_value(&config, "tap_click", "true") == "true",
+            hostname: if hostname.is_empty() {
+                "infinity-os".to_string()
+            } else {
+                hostname
+            },
+            image_path,
+            password: String::new(),
+            camera: config_value(&config, "camera", "true") == "true",
+            microphone: config_value(&config, "microphone", "true") == "true",
+            location: config_value(&config, "location", "false") == "true",
+            net_text: String::new(),
+            devices_text: String::new(),
+            firewall_text: String::new(),
+            firewall_on: false,
+            apps_text: String::new(),
+            job_log: String::new(),
+            job_rx: None,
+            busy: false,
+            status: String::new(),
+            wallpaper,
+            config,
+        };
+        app.refresh_network();
+        app.refresh_devices();
+        app.refresh_firewall();
+        app.refresh_apps();
+        app
+    }
+
+    fn save_config(&mut self) {
+        let mut cfg = self.config.clone();
+        cfg.insert("wallpaper".into(), self.wallpaper.clone());
+        cfg.insert("accent".into(), self.accent.clone());
+        cfg.insert("timezone".into(), self.timezone.clone());
+        cfg.insert("language".into(), self.language.clone());
+        cfg.insert("keyboard_layout".into(), self.layout.clone());
+        cfg.insert("cursor_size".into(), self.cursor_size.to_string());
+        cfg.insert("natural_scroll".into(), self.natural_scroll.to_string());
+        cfg.insert("tap_click".into(), self.tap_click.to_string());
+        cfg.insert("camera".into(), self.camera.to_string());
+        cfg.insert("microphone".into(), self.microphone.to_string());
+        cfg.insert("location".into(), self.location.to_string());
+        match write_config(&cfg) {
+            Ok(_) => {
+                self.config = cfg;
+                self.status = "Settings saved".to_string();
+                let _ = write_file(
+                    "/etc/infinity/privacy.conf",
+                    &format!(
+                        "camera={}\nmicrophone={}\nlocation={}\n",
+                        self.camera, self.microphone, self.location
+                    ),
+                );
+            }
+            Err(e) => self.status = format!("Could not save settings: {e}"),
+        }
+    }
+
+    fn refresh_network(&mut self) {
+        let status = cmd_output("nmcli", &["-t", "general", "status"]);
+        let devices = cmd_output("nmcli", &["-t", "device", "status"]);
+        let wifi = cmd_output("nmcli", &["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]);
+        let radio = cmd_output("nmcli", &["radio", "wifi"]);
+        let dns = read_trim("/etc/resolv.conf");
+        self.net_text = format!(
+            "NetworkManager: {status}\n\nDevices:\n{devices}\n\nWi-Fi radio: {radio}\n\nConnection details:\n{wifi}\n\nDNS resolver:\n{dns}"
+        );
+    }
+
+    fn refresh_devices(&mut self) {
+        self.devices_text = shell(
+            "printf 'USB devices:\\n'; for f in /sys/bus/usb/devices/*/product; do [ -r \"$f\" ] && printf '  - %s\\n' \"$(cat \"$f\")\"; done; \
+             printf '\\nPCI network / display:\\n'; for d in /sys/bus/pci/devices/*; do c=$(cat \"$d/class\" 2>/dev/null); case \"$c\" in 0x02*|0x03*) printf '  - %s  %s\\n' \"$(cat \"$d/vendor\" 2>/dev/null)\" \"$(cat \"$d/device\" 2>/dev/null)\";; esac; done; \
+             printf '\\nAudio:\\n'; cat /proc/asound/cards 2>/dev/null || true; \
+             printf '\\nBluetooth controllers:\\n'; ls /sys/class/bluetooth 2>/dev/null || echo '  none detected'; \
+             printf '\\nInput devices:\\n'; cat /sys/class/input/input*/name 2>/dev/null | sed 's/^/  - /' || true",
+        );
+    }
+
+    fn refresh_firewall(&mut self) {
+        let status = cmd_output("ufw", &["status", "verbose"]);
+        self.firewall_on = status.contains("Status: active");
+        self.firewall_text = status;
+    }
+
+    fn refresh_apps(&mut self) {
+        let list = shell(
+            "for f in /usr/share/applications/*.desktop; do [ -r \"$f\" ] || continue; n=$(sed -n 's/^Name=//p' \"$f\" | head -n1); [ -n \"$n\" ] && printf '%s\\n' \"$n\"; done | sort -u",
+        );
+        let count = list.lines().filter(|l| !l.trim().is_empty()).count();
+        let preview: Vec<&str> = list.lines().take(40).collect();
+        self.apps_text = format!(
+            "{count} applications installed.\n\n{}\n\nDefault browser: Brave Browser\nUbuntu package base: {}",
+            preview.join("\n"),
+            os_pretty_name()
+        );
+    }
+
+    fn apply_timezone(&mut self) {
+        let zone = format!("/usr/share/zoneinfo/{}", self.timezone);
+        if !std::path::Path::new(&zone).is_file() {
+            self.status = format!("Timezone file not found: {zone}");
+            return;
+        }
+        let _ = fs::remove_file("/etc/localtime");
+        match std::os::unix::fs::symlink(&zone, "/etc/localtime") {
+            Ok(_) => {
+                let _ = write_file("/etc/timezone", &format!("{}\n", self.timezone));
+                if let Ok(tz) = std::ffi::CString::new(self.timezone.as_str()) {
+                    unsafe {
+                        libc::setenv(b"TZ".as_ptr() as *const i8, tz.as_ptr(), 1);
+                        tzset();
+                    }
+                }
+                self.save_config();
+                self.status = format!("Timezone set to {}", self.timezone);
+            }
+            Err(e) => self.status = format!("Could not set timezone: {e}"),
+        }
+    }
+
+    fn apply_keyboard(&mut self) {
+        let labwc_dir = format!("{}/.config/labwc", home_dir().display());
+        let env_path = format!("{labwc_dir}/environment");
+        let content = format!(
+            "XKB_DEFAULT_LAYOUT={}\nXCURSOR_SIZE={}\nXCURSOR_THEME=Adwaita\n",
+            self.layout, self.cursor_size
+        );
+        let _ = write_file(&env_path, &content);
+        let _ = write_file(
+            "/etc/default/keyboard",
+            &format!(
+                "XKBMODEL=\"pc105\"\nXKBLAYOUT=\"{}\"\nXKBVARIANT=\"\"\nXKBOPTIONS=\"\"\n",
+                self.layout
+            ),
+        );
+        let rc_path = format!("{labwc_dir}/rc.xml");
+        if let Ok(rc_text) = fs::read_to_string(&rc_path) {
+            if rc_text.contains("</openbox_config>") {
+                let _ = write_file(
+                    &rc_path,
+                    &update_libinput(&rc_text, self.natural_scroll, self.tap_click),
+                );
+            }
+        }
+        let _ = Command::new("labwc").arg("--reconfigure").status();
+        self.save_config();
+        self.status = format!(
+            "Keyboard layout '{}' saved. New windows use it now; restart the session for all windows.",
+            self.layout
+        );
+    }
+
+    fn apply_hostname(&mut self) {
+        let name: String = self
+            .hostname
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        if name.is_empty() {
+            self.status = "Hostname cannot be empty".to_string();
+            return;
+        }
+        self.hostname = name.clone();
+        let _ = write_file("/etc/hostname", &format!("{name}\n"));
+        let _ = write_file("/proc/sys/kernel/hostname", &format!("{name}\n"));
+        let _ = Command::new("hostname").arg(&name).status();
+        let hosts = format!("127.0.0.1 localhost {name}\n::1 localhost ip6-localhost ip6-loopback\n");
+        let _ = write_file("/etc/hosts", &hosts);
+        self.status = format!("Computer name set to {name}");
+    }
+
+    fn apply_password(&mut self) {
+        if self.password.len() < 4 {
+            self.status = "Use at least 4 characters".to_string();
+            return;
+        }
+        let input = format!("live:{}\n", self.password);
+        let ok = Command::new("chpasswd")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .and_then(|mut child| {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(input.as_bytes());
+                }
+                child.wait()
+            })
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            self.password.clear();
+            self.status = "Password for 'live' changed".to_string();
+        } else {
+            self.status = "Could not change password".to_string();
+        }
+    }
+
+    fn start_job<F>(&mut self, message: &str, job: F)
+    where
+        F: FnOnce() -> String + Send + 'static,
+    {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.job_log = message.to_string();
+        self.job_rx = Some(run_background(job));
+    }
+
+    fn poll_job(&mut self) {
+        if let Some(rx) = &self.job_rx {
+            if let Ok(result) = rx.try_recv() {
+                self.job_log = result;
+                self.job_rx = None;
+                self.busy = false;
+                self.refresh_network();
+                self.refresh_firewall();
+                self.refresh_devices();
+            }
+        }
+    }
+
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("⚙").size(24.0).color(ACCENT));
+            ui.label(RichText::new("Settings").size(20.0).strong());
+        });
+        ui.add_space(14.0);
+        for section in Section::ALL {
+            let selected = self.section == *section;
+            let text = format!("{}   {}", section.glyph(), section.label());
+            let resp = ui.add_sized(
+                [ui.available_width(), 38.0],
+                egui::Button::new(
+                    RichText::new(text)
+                        .size(13.5)
+                        .color(if selected { Color32::WHITE } else { TEXT }),
+                )
+                .fill(if selected {
+                    Color32::from_rgb(0x2A, 0x36, 0x52)
+                } else {
+                    Color32::TRANSPARENT
+                })
+                .stroke(Stroke::NONE)
+                .rounding(Rounding::same(7.0)),
+            );
+            if resp.clicked() {
+                self.section = *section;
+                self.status.clear();
+            }
+        }
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Infinity OS · Ubuntu 26.04 LTS base")
+                    .size(10.5)
+                    .color(TEXT_DIM),
+            );
+        });
+    }
+
+    fn draw_system(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "System", "Computer name, hardware and power");
+        card(ui, "Computer name", |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.hostname)
+                        .desired_width(260.0)
+                        .hint_text("infinity-os"),
+                );
+                if primary_button(ui, "Rename", true) {
+                    self.apply_hostname();
+                }
+            });
+        });
+        let mem = read_trim("/proc/meminfo");
+        let total = mem
+            .lines()
+            .find_map(|l| l.strip_prefix("MemTotal:"))
+            .map(|v| v.trim().split_whitespace().next().unwrap_or("0").to_string())
+            .unwrap_or_else(|| "0".into());
+        let total_gb = total.parse::<f64>().unwrap_or(0.0) / 1024.0 / 1024.0;
+        let disk = shell("df -h / | tail -n1 | awk '{print $2\" total, \"$3\" used, \"$4\" free\"}'");
+        let cpu = shell("grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'");
+        card(ui, "Device information", |ui| {
+            ui.label("Operating system: Infinity OS 1.5");
+            ui.label(format!("Base system: {}", os_pretty_name()));
+            ui.label(format!("Kernel: {}", read_trim("/proc/sys/kernel/osrelease")));
+            ui.label(format!("Processor: {}", cpu.trim()));
+            ui.label(format!("Memory: {:.1} GB", total_gb));
+            ui.label(format!("Disk (/): {}", disk.trim()));
+            ui.label(format!(
+                "Session: Wayland (labwc) · XWayland for Windows apps"
+            ));
+        });
+        card(ui, "Power", |ui| {
+            ui.horizontal(|ui| {
+                if button(ui, "Restart") {
+                    unsafe {
+                        libc::sync();
+                        libc::reboot(libc::RB_AUTOBOOT);
+                    }
+                }
+                if button(ui, "Power off") {
+                    unsafe {
+                        libc::sync();
+                        libc::reboot(libc::RB_POWER_OFF);
+                    }
+                }
+                if button(ui, "Task Manager") {
+                    let _ = Command::new("infinity-task-manager").spawn();
+                }
+            });
+        });
+    }
+
+    fn draw_personalization(&mut self, ui: &mut egui::Ui) {
+        section_title(
+            ui,
+            "Personalization",
+            "Wallpaper and accent colour are applied to the desktop immediately",
+        );
+        card(ui, "Background", |ui| {
+            ui.label(RichText::new("Choose a wallpaper preset").color(TEXT_DIM));
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                for (id, name, color) in WALLPAPERS {
+                    let selected = self.wallpaper == *id;
+                    let text = if selected {
+                        format!("● {name}")
+                    } else {
+                        format!("○ {name}")
+                    };
+                    let resp = ui.add_sized(
+                        [130.0, 62.0],
+                        egui::Button::new(RichText::new(text).size(12.0))
+                            .fill(*color)
+                            .rounding(Rounding::same(9.0)),
+                    );
+                    if resp.clicked() {
+                        self.wallpaper = (*id).to_string();
+                        self.save_config();
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(RichText::new("Or use an image from this computer").color(TEXT_DIM));
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.image_path)
+                        .desired_width(420.0)
+                        .hint_text("/home/live/Pictures/wallpaper.png"),
+                );
+                if primary_button(ui, "Use image", true) {
+                    let path = self.image_path.trim().to_string();
+                    if std::path::Path::new(&path).is_file() {
+                        self.wallpaper = format!("image:{path}");
+                        self.save_config();
+                    } else {
+                        self.status = format!("Image not found: {path}");
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(format!("Active background: {}", self.wallpaper))
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
+        });
+        card(ui, "Accent colour", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (id, name, color) in ACCENTS {
+                    let selected = self.accent == *id;
+                    let resp = ui.add_sized(
+                        [104.0, 44.0],
+                        egui::Button::new(
+                            RichText::new(if selected {
+                                format!("● {name}")
+                            } else {
+                                format!("○ {name}")
+                            })
+                            .color(Color32::BLACK)
+                            .strong(),
+                        )
+                        .fill(*color)
+                        .rounding(Rounding::same(8.0)),
+                    );
+                    if resp.clicked() {
+                        self.accent = (*id).to_string();
+                        self.save_config();
+                    }
+                }
+            });
+        });
+        card(ui, "Desktop icons and taskbar", |ui| {
+            ui.label("The desktop uses a Windows 11 layout: centered taskbar, rounded windows, Start menu, quick settings and desktop context menu.");
+            ui.label("Right-click the desktop for New folder, New document, Open terminal, Select all, Change wallpaper and Take screenshot.");
+        });
+    }
+
+    fn draw_network(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Network & internet", "Real NetworkManager status and Wi-Fi control");
+        card(ui, "Wi-Fi", |ui| {
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Turn Wi-Fi on", !self.busy) {
+                    self.start_job("Enabling Wi-Fi...", || {
+                        let out = cmd_output("rfkill", &["unblock", "wifi"]);
+                        format!(
+                            "{out}\n{}\n{}",
+                            cmd_output("nmcli", &["radio", "wifi", "on"]),
+                            cmd_output("nmcli", &["device", "wifi", "rescan"])
+                        )
+                    });
+                }
+                if button(ui, "Turn off") {
+                    self.start_job("Disabling Wi-Fi...", || {
+                        cmd_output("nmcli", &["radio", "wifi", "off"])
+                    });
+                }
+                if button(ui, "Refresh") {
+                    self.refresh_network();
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Use the Wi-Fi button in the taskbar to scan and connect to a network. Wired Ethernet connects automatically.")
+                    .color(TEXT_DIM)
+                    .size(12.0),
+            );
+        });
+        card(ui, "NetworkManager state", |ui| {
+            monospace(ui, &self.net_text);
+        });
+        if self.busy {
+            ui.label(RichText::new("Working...").color(ACCENT));
+        }
+        if !self.job_log.is_empty() && self.job_rx.is_none() {
+            ui.label(RichText::new(&self.job_log).size(11.5).color(TEXT_DIM));
+        }
+    }
+
+    fn draw_devices(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Bluetooth & devices", "Hardware detected on this computer");
+        card(ui, "Detected hardware", |ui| {
+            ui.horizontal(|ui| {
+                if button(ui, "Refresh") {
+                    self.refresh_devices();
+                }
+                if button(ui, "Keyboard settings") {
+                    self.section = Section::Keyboard;
+                }
+                if button(ui, "Mouse settings") {
+                    self.section = Section::Mouse;
+                }
+            });
+            ui.add_space(6.0);
+            monospace(ui, &self.devices_text);
+        });
+    }
+
+    fn draw_apps(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Apps", "Installed applications and the Infinity Store");
+        card(ui, "Infinity Store", |ui| {
+            ui.label("Install applications from the Ubuntu 26.04 LTS repositories (APT) and update your system.");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Open Store", true) {
+                    let _ = Command::new("infinity-store").spawn();
+                }
+                if button(ui, "Refresh") {
+                    self.refresh_apps();
+                }
+            });
+        });
+        card(ui, "Installed applications", |ui| {
+            monospace(ui, &self.apps_text);
+        });
+        card(ui, "Default apps", |ui| {
+            ui.label("Web browser: Brave Browser");
+            ui.label("File manager: Infinity Files");
+            ui.label("Terminal: Infinity Terminal (sudo apt install works inside it)");
+        });
+    }
+
+    fn draw_accounts(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Accounts", "Local live user account");
+        card(ui, "live", |ui| {
+            let groups = cmd_output("id", &["live"]);
+            ui.label("Account name: live");
+            ui.label(format!("Groups: {}", groups));
+            ui.label(format!("Home folder: {}", home_dir().display()));
+            ui.label("This is a live system. Files and settings live in RAM until you shut down.");
+        });
+        card(ui, "Change password", |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.password)
+                        .password(true)
+                        .hint_text("New password")
+                        .desired_width(260.0),
+                );
+                if primary_button(ui, "Change", true) {
+                    self.apply_password();
+                }
+            });
+        });
+    }
+
+    fn draw_time_language(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Time & language", "Real clock, timezone, NTP sync and locale");
+        card(ui, "Date and time", |ui| {
+            let now = cmd_output("date", &["+%A, %d %B %Y  %H:%M:%S %Z"]);
+            ui.label(RichText::new(now).size(17.0).strong());
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("timezone")
+                    .selected_text(&self.timezone)
+                    .width(230.0)
+                    .show_ui(ui, |ui| {
+                        for tz in TIMEZONES {
+                            ui.selectable_value(&mut self.timezone, (*tz).to_string(), *tz);
+                        }
+                    });
+                if primary_button(ui, "Apply timezone", true) {
+                    self.apply_timezone();
+                }
+                if button(ui, "Sync time now") {
+                    self.start_job("Syncing clock with the internet...", sync_time_now);
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("The clock syncs from an internet time server at boot. Use Sync time now after connecting to Wi-Fi.")
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
+        });
+        card(ui, "Language & region", |ui| {
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("language")
+                    .selected_text(&self.language)
+                    .width(260.0)
+                    .show_ui(ui, |ui| {
+                        for (code, name) in LANGUAGES {
+                            ui.selectable_value(
+                                &mut self.language,
+                                (*code).to_string(),
+                                format!("{name} ({code})"),
+                            );
+                        }
+                    });
+                if primary_button(ui, "Apply", true) {
+                    let _ = write_file(
+                        "/etc/default/locale",
+                        &format!("LANG={}\n", self.language),
+                    );
+                    self.save_config();
+                    self.status = format!("Language set to {}", self.language);
+                }
+            });
+        });
+        if !self.job_log.is_empty() && self.job_rx.is_none() {
+            ui.label(RichText::new(&self.job_log).color(TEXT_DIM).size(11.5));
+        }
+    }
+
+    fn draw_keyboard(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Keyboard", "Layout and typing options for the Wayland session");
+        card(ui, "Keyboard layout", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (code, name) in LAYOUTS {
+                    let selected = self.layout == *code;
+                    if ui
+                        .selectable_label(selected, format!("{name} ({code})"))
+                        .clicked()
+                    {
+                        self.layout = (*code).to_string();
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Apply layout", true) {
+                    self.apply_keyboard();
+                }
+            });
+            ui.label(
+                RichText::new("Shortcuts: Super opens the desktop menu, Super+F Files, Super+B Brave, Super+M Task Manager, Ctrl+Shift+Esc Task Manager, Print takes a screenshot.")
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
+        });
+        card(ui, "Typing", |ui| {
+            ui.label("Keyboard repeat and layout are stored in the labwc Wayland compositor configuration.");
+            ui.label("Layout applies to new windows immediately and to every window after a session restart.");
+        });
+    }
+
+    fn draw_mouse(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Mouse & touchpad", "Pointer size, scrolling and tap-to-click");
+        card(ui, "Mouse and touchpad", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Pointer size");
+                ui.add(egui::Slider::new(&mut self.cursor_size, 16..=64).suffix(" px"));
+            });
+            ui.checkbox(&mut self.natural_scroll, "Natural scrolling (touchpad)");
+            ui.checkbox(&mut self.tap_click, "Tap to click");
+            ui.add_space(8.0);
+            if primary_button(ui, "Apply pointer settings", true) {
+                self.apply_keyboard();
+                self.status = "Pointer settings applied".to_string();
+            }
+            ui.label(
+                RichText::new("Settings are written to labwc (environment + rc.xml) and reloaded with labwc --reconfigure.")
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
+        });
+    }
+
+    fn draw_privacy(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Privacy & security", "Device permissions and local data");
+        card(ui, "Permissions", |ui| {
+            let changed = ui.checkbox(&mut self.camera, "Allow applications to use the camera").changed()
+                | ui.checkbox(&mut self.microphone, "Allow applications to use the microphone").changed()
+                | ui.checkbox(&mut self.location, "Allow applications to use location").changed();
+            if changed {
+                self.save_config();
+            }
+            ui.label(
+                RichText::new("The policy is saved to /etc/infinity/privacy.conf and /home/live/.config/infinity-desktop/settings.conf.")
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
+        });
+        card(ui, "Recent activity", |ui| {
+            ui.label("Clear recent files, clipboard helper data and temporary files.");
+            ui.add_space(4.0);
+            if button(ui, "Clear recent files") {
+                let recent = format!("{}/.local/share/recently-used.xbel", home_dir().display());
+                let _ = fs::remove_file(&recent);
+                let _ = fs::remove_dir_all("/home/live/.cache/thumbnails");
+                self.status = "Recent files cleared".to_string();
+            }
+        });
+        card(ui, "Firewall", |ui| {
+            ui.label(if self.firewall_on {
+                "Firewall (ufw): active"
+            } else {
+                "Firewall (ufw): inactive"
+            });
+            if button(ui, "Open firewall settings") {
+                self.section = Section::Firewall;
+            }
+        });
+    }
+
+    fn draw_firewall(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "Firewall & updates", "UFW firewall and Ubuntu 26.04 LTS package updates");
+        card(ui, "Firewall (UFW)", |ui| {
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Enable firewall", !self.busy && !self.firewall_on) {
+                    self.start_job("Enabling firewall...", || {
+                        cmd_output("ufw", &["--force", "enable"])
+                    });
+                }
+                if button(ui, "Disable") {
+                    self.start_job("Disabling firewall...", || {
+                        cmd_output("ufw", &["disable"])
+                    });
+                }
+                if button(ui, "Refresh") {
+                    self.refresh_firewall();
+                }
+            });
+            ui.add_space(6.0);
+            monospace(ui, &self.firewall_text);
+        });
+        card(ui, "Software updates", |ui| {
+            ui.label(format!("APT sources are linked to {} (resolute).", os_pretty_name()));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Check for updates", !self.busy) {
+                    self.start_job("Checking Ubuntu repositories...", || {
+                        let mut log = apt_command(&["update"]);
+                        log.push_str("\n\nUpgradable packages:\n");
+                        log.push_str(&cmd_output("apt", &["list", "--upgradable"]));
+                        log
+                    });
+                }
+                if button(ui, "Install updates") {
+                    self.start_job("Installing updates (this can take a few minutes)...", || {
+                        let mut log = apt_command(&["update"]);
+                        log.push_str("\n\n");
+                        log.push_str(&apt_command(&["-y", "upgrade"]));
+                        log
+                    });
+                }
+            });
+            if self.busy {
+                ui.add_space(4.0);
+                ui.label(RichText::new("Working...").color(ACCENT));
+            }
+            if !self.job_log.is_empty() {
+                ui.add_space(6.0);
+                monospace(ui, &self.job_log);
+            }
+        });
+    }
+
+    fn draw_about(&mut self, ui: &mut egui::Ui) {
+        section_title(ui, "About Infinity OS", "A real Linux desktop built on Ubuntu 26.04 LTS");
+        card(ui, "Infinity OS 1.5", |ui| {
+            ui.label("Desktop: Infinity Desktop (native Rust + egui on Wayland/labwc)");
+            ui.label(format!("Base: {}", os_pretty_name()));
+            ui.label(format!("Kernel: {}", read_trim("/proc/sys/kernel/osrelease")));
+            ui.label("Browser: Brave (default)");
+            ui.label("Task Manager: Infinity Task Manager");
+            ui.label("Store: Infinity Store (APT)");
+            ui.label("Package manager: apt / dpkg from the Ubuntu 26.04 LTS archive");
+            ui.label("Windows apps: XWayland is enabled for Wine; install Wine from Infinity Store.");
+            ui.label("Android apps: Waydroid needs a binder-enabled kernel. Install it from the Store on a compatible kernel.");
+        });
+        card(ui, "Ubuntu repositories", |ui| {
+            let sources = fs::read_to_string("/etc/apt/sources.list.d/ubuntu.sources")
+                .unwrap_or_else(|_| "(sources file missing)".to_string());
+            monospace(ui, &sources);
+        });
+    }
+}
+
+fn monospace(ui: &mut egui::Ui, text: &str) {
+    egui::Frame::none()
+        .fill(Color32::from_rgb(0x0B, 0x0E, 0x15))
+        .rounding(Rounding::same(7.0))
+        .inner_margin(Margin::same(10.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(text).monospace().size(11.5).color(TEXT),
+                )
+                .wrap(),
+            );
+        });
+}
+
+/// Add or replace the <libinput> block in labwc rc.xml.
+fn update_libinput(rc: &str, natural: bool, tap: bool) -> String {
+    let block = format!(
+        "  <libinput>\n    <device category=\"touch\">\n      <naturalScroll>{}</naturalScroll>\n      <tap>{}</tap>\n    </device>\n    <device category=\"mouse\">\n      <naturalScroll>{}</naturalScroll>\n    </device>\n  </libinput>\n",
+        if natural { "yes" } else { "no" },
+        if tap { "yes" } else { "no" },
+        if natural { "yes" } else { "no" }
+    );
+    if let Some(start) = rc.find("<libinput>") {
+        if let Some(rel_end) = rc[start..].find("</libinput>") {
+            let end = start + rel_end + "</libinput>".len();
+            let mut out = String::new();
+            out.push_str(&rc[..start]);
+            out.push_str(block.trim_end());
+            out.push_str(&rc[end..]);
+            return out;
+        }
+    }
+    if let Some(pos) = rc.rfind("</openbox_config>") {
+        format!("{}{}{}", &rc[..pos], block, &rc[pos..])
+    } else {
+        rc.to_string()
+    }
+}
+
+impl eframe::App for SettingsApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_job();
+        ctx.request_repaint_after(Duration::from_millis(250));
+
+        egui::SidePanel::left("settings-sidebar")
+            .exact_width(236.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(SIDEBAR)
+                    .inner_margin(Margin::symmetric(12.0, 8.0)),
+            )
+            .show(ctx, |ui| {
+                self.sidebar(ui);
+            });
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(CANVAS)
+                    .inner_margin(Margin::symmetric(26.0, 22.0)),
+            )
+            .show(ctx, |ui| {
+                if !self.status.is_empty() {
+                    egui::Frame::none()
+                        .fill(Color32::from_rgb(0x1D, 0x2B, 0x40))
+                        .rounding(Rounding::same(7.0))
+                        .inner_margin(Margin::symmetric(12.0, 8.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(&self.status).size(12.0).color(ACCENT));
+                        });
+                    ui.add_space(8.0);
+                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        match self.section {
+                            Section::System => self.draw_system(ui),
+                            Section::Personalization => self.draw_personalization(ui),
+                            Section::Network => self.draw_network(ui),
+                            Section::Devices => self.draw_devices(ui),
+                            Section::Apps => self.draw_apps(ui),
+                            Section::Accounts => self.draw_accounts(ui),
+                            Section::TimeLanguage => self.draw_time_language(ui),
+                            Section::Keyboard => self.draw_keyboard(ui),
+                            Section::Mouse => self.draw_mouse(ui),
+                            Section::Privacy => self.draw_privacy(ui),
+                            Section::Firewall => self.draw_firewall(ui),
+                            Section::About => self.draw_about(ui),
+                        }
+                        ui.add_space(24.0);
+                    });
+            });
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Settings")
+            .with_app_id("infinity-settings")
+            .with_inner_size([1080.0, 720.0])
+            .with_min_inner_size([820.0, 560.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Settings",
+        options,
+        Box::new(|cc| Ok(Box::new(SettingsApp::new(cc)))),
+    )
+}

@@ -1,9 +1,8 @@
 #!/bin/sh
 # Infinity OS live desktop session.
-# Started by infinity-init as PID 1's child. Sets up the display stack,
-# NetworkManager and starts labwc (wlroots compositor). The native Rust
-# desktop shell (infinity-desktop) is started by labwc autostart. cage is the
-# fallback if labwc is missing. The compositor is restarted if it exits.
+# Started by infinity-init as PID 1's child. Sets up the Wayland display stack,
+# D-Bus, NetworkManager, seatd and labwc (wlroots compositor). The native Rust
+# desktop shell (infinity-desktop) is started by labwc autostart.
 
 export HOME=/home/live
 export XDG_RUNTIME_DIR=/run/user/1000
@@ -19,9 +18,14 @@ export BROWSER=brave-browser
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export XDG_DATA_DIRS=/usr/local/share:/usr/share
 export XDG_CONFIG_DIRS=/etc/xdg
+# Wine / Windows apps
+export WINEPREFIX=/home/live/.wine
+# Wayland session for Waydroid and other Wayland clients
+export WAYLAND_DISPLAY=wayland-0
 
-mkdir -p "$XDG_RUNTIME_DIR"
+mkdir -p "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 0700 "$XDG_RUNTIME_DIR"
+chmod 1777 /tmp/.X11-unix 2>/dev/null || true
 
 # Log to the console and also to ttyS0, so QEMU and CI see the desktop log.
 log() {
@@ -32,9 +36,13 @@ log() {
 # labwc and apps started from it also get serial logs for CI.
 export INFINITY_SESSION_LOG=1
 
-# The ISO has no Xwayland binary. labwc exits with status 1 when it cannot
-# create the Xwayland server, so turn Xwayland off.
-export WLR_XWAYLAND=
+# Keep XWayland enabled: labwc starts it when /usr/bin/Xwayland exists. Wine
+# and other X11 applications run through it on this Wayland session.
+if command -v Xwayland >/dev/null 2>&1; then
+  log "XWayland available ($(command -v Xwayland))"
+else
+  log "warning: Xwayland is missing; X11/Wine apps will not start"
+fi
 
 # udev: libinput (labwc input) and DRM only list devices when the udev
 # database is populated by systemd-udevd.
@@ -61,6 +69,8 @@ if command -v udevadm >/dev/null 2>&1; then
   log "udev event2: $(udevadm info --query=property --name=/dev/input/event2 2>&1 | grep -E '^(ID_INPUT|DEVNAME|DEVPATH)' | tr '\n' ' ')"
 fi
 log "drm cards: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
+log "network devices: $(ls /sys/class/net 2>/dev/null | tr '\n' ' ')"
+log "wireless: $(ls /sys/class/net/*/wireless 2>/dev/null | tr '\n' ' ')"
 
 # D-Bus system bus: needed by NetworkManager, Infinity Task Manager and other apps.
 mkdir -p /run/dbus
@@ -68,16 +78,51 @@ if [ ! -S /run/dbus/system_bus_socket ]; then
   dbus-daemon --system --fork 2>/dev/null || log "system bus start failed"
 fi
 
-# NetworkManager provides Wi-Fi / network connections to the desktop Wi-Fi
-# panel (nmcli) and Brave/other apps. It runs after udev has populated devices.
+# Unblock Wi-Fi radios (some laptops boot with the radio soft-blocked) and
+# load the wireless stack before NetworkManager probes devices.
+if command -v rfkill >/dev/null 2>&1; then
+  rfkill unblock all 2>/dev/null || true
+  log "rfkill: $(rfkill list 2>/dev/null | tr '\n' ';')"
+fi
+if command -v modprobe >/dev/null 2>&1; then
+  for mod in cfg80211 mac80211; do modprobe "$mod" 2>/dev/null || true; done
+fi
+
+# NetworkManager provides Wi-Fi / Ethernet connections to the desktop panel
+# (nmcli), Brave, APT and every other app.
 mkdir -p /run/NetworkManager /var/lib/NetworkManager /run/wpa_supplicant /etc/NetworkManager/system-connections
+: > /tmp/NetworkManager.log
 if command -v NetworkManager >/dev/null 2>&1; then
-  : > /tmp/NetworkManager.log
   NetworkManager --no-daemon >/tmp/NetworkManager.log 2>&1 &
+  i=0
+  while [ "$i" -lt 30 ]; do
+    nmcli -t general status >/dev/null 2>&1 && break
+    i=$((i + 1))
+    sleep 0.4
+  done
+  nmcli radio wifi on 2>/dev/null || true
   sleep 1
-  log "NetworkManager started"
+  nmcli device wifi rescan 2>/dev/null || true
+  log "NetworkManager started: $(nmcli -t -f STATE general 2>/dev/null | head -n1) radio=$(nmcli radio wifi 2>/dev/null) devices=$(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null | tr '\n' ';')"
 else
   log "warning: NetworkManager is missing"
+fi
+
+# Keep the clock real: wait until NetworkManager reports a connection, then
+# sync from an internet time server. Runs in the background and keeps
+# checking for up to 20 minutes (for example while the user joins Wi-Fi).
+if [ -x /usr/lib/infinity/time-sync ]; then
+  (
+    i=0
+    while [ "$i" -lt 240 ]; do
+      i=$((i + 1))
+      state="$(nmcli -t -f STATE general 2>/dev/null | head -n1)"
+      if [ "$state" = "connected" ]; then
+        /usr/lib/infinity/time-sync >/tmp/time-sync.log 2>&1 && break
+      fi
+      sleep 5
+    done
+  ) &
 fi
 
 # seatd gives the compositor access to input and DRM devices.

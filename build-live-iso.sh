@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Infinity OS 1.4 — fast x86_64 live ISO builder.
+# Infinity OS 1.5 — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
 #
 # Builds a bootable UEFI + BIOS ISO in a few minutes instead of bootstrapping
 # and apt-installing a full Ubuntu system:
@@ -13,7 +13,7 @@
 #
 # Environment:
 #   ISO_NAME        output file name
-#   DISTRO_SUITE    Ubuntu suite for debootstrap (default: noble)
+#   DISTRO_SUITE    Ubuntu suite for debootstrap (default: resolute, Ubuntu 26.04 LTS)
 #   MIRROR          apt mirror (default: http://archive.ubuntu.com/ubuntu)
 #   MAINLINE_KERNEL pinned Ubuntu mainline kernel version such as "7.3.9",
 #                   or "none" to copy the build host kernel (default: 7.3.9)
@@ -32,9 +32,9 @@ INITRAMFS_DIR="${BUILD_DIR}/initramfs"
 ISO_ROOT="${BUILD_DIR}/iso_root"
 LIMINE_DIR="${BUILD_DIR}/limine"
 APPS_DIR="${APPS_DIR:-${BUILD_DIR}/apps}"
-DISTRO_SUITE="${DISTRO_SUITE:-noble}"
+DISTRO_SUITE="${DISTRO_SUITE:-resolute}"
 MIRROR="${MIRROR:-http://archive.ubuntu.com/ubuntu}"
-ISO_NAME="${ISO_NAME:-infinity-os-1.4-x86_64-live.iso}"
+ISO_NAME="${ISO_NAME:-infinity-os-1.5-x86_64-live.iso}"
 MAINLINE_KERNEL="${MAINLINE_KERNEL:-7.3.9}"
 KERNEL_BASE_URL="${KERNEL_BASE_URL:-https://kernel.ubuntu.com/mainline}"
 
@@ -95,14 +95,76 @@ bootstrap_rootfs() {
   log "debootstrap ${DISTRO_SUITE} (minbase only)"
   rm -rf "${ROOTFS}"
   mkdir -p "${ROOTFS}"
-  debootstrap --arch=amd64 --variant=minbase --components=main,universe \
+  debootstrap --arch=amd64 --variant=minbase --components=main,restricted,universe,multiverse \
     "${DISTRO_SUITE}" "${ROOTFS}" "${MIRROR}" >/dev/null
 
   mkdir -p "${ROOTFS}"/{proc,sys,dev,run,tmp,media,mnt,root,etc/infinity,opt}
   chmod 1777 "${ROOTFS}/tmp"
-  cp /etc/resolv.conf "${ROOTFS}/etc/resolv.conf"
+  # Real DNS file: a systemd-resolved stub copied from the build host would
+  # break DNS inside the live system. NetworkManager rewrites this file.
+  rm -f "${ROOTFS}/etc/resolv.conf"
+  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "${ROOTFS}/etc/resolv.conf"
   printf 'infinity-os\n' > "${ROOTFS}/etc/hostname"
   printf '127.0.0.1 localhost infinity-os\n::1 localhost\n' > "${ROOTFS}/etc/hosts"
+
+  write_apt_sources
+}
+
+# Link the live system to the Ubuntu 26.04 LTS archive so `sudo apt update`,
+# `sudo apt upgrade`, `sudo apt install ...` and Infinity Store all work.
+write_apt_sources() {
+  local suite="${DISTRO_SUITE}"
+  local security="http://security.ubuntu.com/ubuntu/"
+  mkdir -p "${ROOTFS}/etc/apt/sources.list.d"
+  rm -f "${ROOTFS}/etc/apt/sources.list"
+  cat > "${ROOTFS}/etc/apt/sources.list.d/ubuntu.sources" <<EOF
+Types: deb
+URIs: http://archive.ubuntu.com/ubuntu/
+Suites: ${suite} ${suite}-updates ${suite}-backports
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: ${security}
+Suites: ${suite}-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+EOF
+  if [ -f /usr/share/keyrings/ubuntu-archive-keyring.gpg ] &&
+     [ ! -f "${ROOTFS}/usr/share/keyrings/ubuntu-archive-keyring.gpg" ]; then
+    mkdir -p "${ROOTFS}/usr/share/keyrings"
+    cp /usr/share/keyrings/ubuntu-archive-keyring.gpg \
+      "${ROOTFS}/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+  fi
+  log "APT sources linked to Ubuntu ${suite} (${suite}-updates, ${suite}-security)"
+}
+
+# Install the real Ubuntu runtime packages inside the rootfs. These provide
+# NetworkManager + wpa_supplicant, D-Bus policies, sudo, ufw firewall, grim
+# screenshots, XWayland (Wine), timezone data and apt package lists.
+install_rootfs_packages() {
+  if [ "${SKIP_ROOTFS:-0}" = "1" ] && [ -f "${ROOTFS}/etc/infinity/packages-ready" ]; then
+    log "reusing installed rootfs packages"
+    return
+  fi
+  log "installing Ubuntu runtime packages inside the ${DISTRO_SUITE} rootfs"
+  mkdir -p "${ROOTFS}/usr/sbin" "${ROOTFS}/etc/infinity"
+  printf '#!/bin/sh\nexit 101\n' > "${ROOTFS}/usr/sbin/policy-rc.d"
+  chmod 0755 "${ROOTFS}/usr/sbin/policy-rc.d"
+  write_apt_sources
+  chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive apt-get update -qq ||
+    die "apt-get update failed inside the rootfs"
+  chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
+    apt-get install -y --no-install-recommends \
+    sudo ufw grim xwayland network-manager wpasupplicant dbus wl-clipboard \
+    curl ca-certificates rfkill tzdata fonts-dejavu-core ||
+    die "installing the Ubuntu runtime packages failed"
+  # Refresh the lists so Infinity Store has package names before Wi-Fi connects.
+  chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
+  chroot "${ROOTFS}" apt-get clean || true
+  rm -f "${ROOTFS}/usr/sbin/policy-rc.d" || true
+  touch "${ROOTFS}/etc/infinity/packages-ready"
+  log "Ubuntu runtime packages installed (apt, NetworkManager, ufw, grim, XWayland)"
 }
 
 # --- shared library closure -------------------------------------------------
@@ -149,10 +211,20 @@ install_runtime() {
 
   local bin path
   for bin in cage labwc seatd dbus-daemon dbus-launch \
-    dbus-update-activation-environment NetworkManager nmcli wpa_supplicant wl-paste curl; do
+    dbus-update-activation-environment NetworkManager nmcli wpa_supplicant wl-paste curl \
+    grim Xwayland ufw sudo rfkill; do
+    # Packages installed inside the rootfs come from Ubuntu 26.04 LTS and are
+    # kept; the build host copy is only a fallback.
+    if [ -x "${ROOTFS}/usr/bin/${bin}" ] || [ -x "${ROOTFS}/usr/sbin/${bin}" ]; then
+      continue
+    fi
     path="$(command -v "${bin}" 2>/dev/null || true)"
     [ -n "${path}" ] || { warn "host is missing ${bin}"; continue; }
-    install_binary "${path}" "/usr/bin/${bin}"
+    if [ -x "${ROOTFS}/usr/sbin/${bin}" ]; then
+      install_binary "${path}" "/usr/sbin/${bin}"
+    else
+      install_binary "${path}" "/usr/bin/${bin}"
+    fi
   done
 
   # kmod tools: udev-rs /sbin/modprobe loads GPU, input and WiFi drivers
@@ -183,10 +255,10 @@ install_runtime() {
   copy_dir /etc/udev /etc/udev
 
   # NetworkManager Wi-Fi support: device plugins and the wpa_supplicant helper
-  # make wireless connections work from the desktop Wi-Fi panel.
-  copy_dir /usr/lib/NetworkManager /usr/lib/NetworkManager
-  copy_dir /usr/lib/x86_64-linux-gnu/NetworkManager /usr/lib/x86_64-linux-gnu/NetworkManager
-  copy_dir /usr/libexec/NetworkManager /usr/libexec/NetworkManager
+  # come from the Ubuntu rootfs packages; only copy host files as fallback.
+  [ -d "${ROOTFS}/usr/lib/NetworkManager" ] || copy_dir /usr/lib/NetworkManager /usr/lib/NetworkManager
+  [ -d "${ROOTFS}/usr/lib/x86_64-linux-gnu/NetworkManager" ] || copy_dir /usr/lib/x86_64-linux-gnu/NetworkManager /usr/lib/x86_64-linux-gnu/NetworkManager
+  [ -d "${ROOTFS}/usr/libexec/NetworkManager" ] || copy_dir /usr/libexec/NetworkManager /usr/libexec/NetworkManager
 
   # Data files the desktop needs: icon themes, GTK settings, pixbuf loaders,
   # GL drivers, fonts and terminal data.
@@ -200,11 +272,11 @@ install_runtime() {
   copy_dir /usr/share/libinput /usr/share/libinput
   copy_dir /usr/share/labwc /usr/share/labwc
   copy_dir /usr/share/themes /usr/share/themes
-  copy_dir /usr/share/dbus-1 /usr/share/dbus-1
-  copy_dir /etc/dbus-1 /etc/dbus-1
-  # curl + CA certificates let Infinity Task Manager auto-update from GitHub.
-  copy_dir /etc/ssl/certs /etc/ssl/certs
-  copy_dir /usr/share/ca-certificates /usr/share/ca-certificates
+  [ -d "${ROOTFS}/usr/share/dbus-1" ] || copy_dir /usr/share/dbus-1 /usr/share/dbus-1
+  [ -d "${ROOTFS}/etc/dbus-1" ] || copy_dir /etc/dbus-1 /etc/dbus-1
+  # curl + CA certificates let Infinity Task Manager and APT use HTTPS.
+  [ -f "${ROOTFS}/etc/ssl/certs/ca-certificates.crt" ] || copy_dir /etc/ssl/certs /etc/ssl/certs
+  [ -d "${ROOTFS}/usr/share/ca-certificates" ] || copy_dir /usr/share/ca-certificates /usr/share/ca-certificates
   copy_dir /usr/share/glib-2.0/schemas /usr/share/glib-2.0/schemas
   copy_dir /usr/share/fonts/truetype /usr/share/fonts/truetype
   # GTK applications and font handling need the fontconfig setup.
@@ -368,7 +440,9 @@ install_host_kernel() {
 install_firmware() {
   local fw fwdir
   for fwdir in iwlwifi-*.ucode iwlwifi*.ucode amdgpu i915 rtw88 rtw89 ath10k \
-    ath11k ath12k brcm regulatory.db regulatory.db.p7s; do
+    ath11k ath12k ath6k ath9k_htc brcm mrvl qca qcom mediatek mt76 rtlwifi rtl_nic \
+    rtl8188efw.bin rtl8192e* rtl8712u.bin rtl8762* rtl8821* libertas ti-connectivity \
+    regulatory.db regulatory.db.p7s; do
     for fw in /lib/firmware/${fwdir}; do
       [ -e "${fw}" ] || continue
       mkdir -p "${ROOTFS}/lib/firmware"
@@ -426,9 +500,40 @@ configure_rootfs() {
     "${ROOTFS}/etc/udev/rules.d/60-input-id.rules"
 
   local home="${ROOTFS}/home/live"
-  mkdir -p "${home}/.config/labwc" "${home}/.local/share/Trash/files" "${home}/.local/share/Trash/info" \
+  mkdir -p "${home}/.config/labwc" "${home}/.config/infinity-desktop" \
+    "${home}/.local/share/Trash/files" "${home}/.local/share/Trash/info" \
     "${home}/Desktop" "${home}/Documents" "${home}/Downloads" "${home}/Pictures"
   cp "${RUST_DIR}/desktop/labwc/rc.xml" "${home}/.config/labwc/rc.xml"
+  cat > "${home}/.config/labwc/environment" <<'ENVEOF'
+XKB_DEFAULT_LAYOUT=us
+XCURSOR_SIZE=24
+XCURSOR_THEME=Adwaita
+ENVEOF
+  cat > "${home}/.config/infinity-desktop/settings.conf" <<'SETEOF'
+# Infinity OS desktop settings (edited by Infinity Settings)
+wallpaper=bloom
+accent=cyan
+timezone=Etc/UTC
+language=en_US.UTF-8
+keyboard_layout=us
+cursor_size=24
+natural_scroll=false
+tap_click=true
+camera=true
+microphone=true
+location=false
+SETEOF
+
+  # Default timezone files; Infinity Settings updates both.
+  ln -sf /usr/share/zoneinfo/Etc/UTC "${ROOTFS}/etc/localtime"
+  printf 'Etc/UTC\n' > "${ROOTFS}/etc/timezone"
+  mkdir -p "${ROOTFS}/etc/infinity"
+  printf 'camera=true\nmicrophone=true\nlocation=false\n' > "${ROOTFS}/etc/infinity/privacy.conf"
+  # Passwordless sudo for the live user so `sudo apt update|upgrade|install`
+  # works from Infinity Terminal and Infinity Store.
+  mkdir -p "${ROOTFS}/etc/sudoers.d"
+  printf 'live ALL=(ALL) NOPASSWD: ALL\n' > "${ROOTFS}/etc/sudoers.d/live"
+  chmod 0440 "${ROOTFS}/etc/sudoers.d/live"
 
   # NetworkManager keyfile backend for Wi-Fi. The desktop runs as a local live
   # user with no polkit daemon, so polkit auth is disabled.
@@ -441,10 +546,18 @@ configure_rootfs() {
 plugins=keyfile
 auth-polkit=false
 dhcp=internal
+dns=default
 
 [device]
 wifi.scan-rand-mac-address=no
+wifi.backend=wpa_supplicant
+
+[keyfile]
+unmanaged-devices=none
 NMEOF
+  # No netplan or systemd-networkd on the live image; keep NM in charge.
+  mkdir -p "${ROOTFS}/etc/NetworkManager/conf.d"
+  printf '[keyfile]\nunmanaged-devices=none\n' > "${ROOTFS}/etc/NetworkManager/conf.d/90-infinity.conf"
 
   # Default browser (Brave) and default file manager (Infinity File Manager).
   mkdir -p "${home}/.config" "${ROOTFS}/etc/xdg"
@@ -484,8 +597,17 @@ EOF
   write_desktop_entry "Infinity File Manager" "File manager" "infinity-file-manager %U" "infinity-file-manager"
   write_desktop_entry "Brave Browser" "Web browser" "brave-browser %U" "brave-browser"
   write_desktop_entry "Infinity Task Manager" "Task manager and performance monitor" "infinity-task-manager" "infinity-task-manager"
+  write_desktop_entry "Settings" "System, display, network and privacy settings" "infinity-settings" "infinity-settings"
+  write_desktop_entry "Infinity Store" "Install apps and Ubuntu updates" "infinity-store" "infinity-store"
+  write_desktop_entry "Screenshot" "Capture the screen" "infinity-screenshot" "infinity-screenshot"
   sed -i 's/^Categories=.*/Categories=System;Monitor;/' \
     "${ROOTFS}/usr/share/applications/infinity-task-manager.desktop"
+  sed -i 's/^Categories=.*/Categories=Settings;System;/' \
+    "${ROOTFS}/usr/share/applications/infinity-settings.desktop"
+  sed -i 's/^Categories=.*/Categories=System;PackageManager;/' \
+    "${ROOTFS}/usr/share/applications/infinity-store.desktop"
+  sed -i 's/^Categories=.*/Categories=Utility;Graphics;/' \
+    "${ROOTFS}/usr/share/applications/infinity-screenshot.desktop"
   cat >> "${ROOTFS}/usr/share/applications/infinity-file-manager.desktop" <<'EOF'
 MimeType=inode/directory;x-scheme-handler/file;
 Categories=System;FileTools;FileManager;
@@ -516,8 +638,27 @@ install_apps() {
   # Native Rust desktop shell (egui/eframe): wallpaper, taskbar, Start menu,
   # Wi-Fi panel and the integrated Infinity Terminal.
   install_binary "${bin}/infinity-desktop" "/usr/bin/infinity-desktop"
-  install -Dm0644 "${RUST_DIR}/crates/infinity-desktop/assets/infinity-terminal.png" \
-    "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/infinity-terminal.png"
+  install_binary "${bin}/infinity-settings" "/usr/bin/infinity-settings"
+  install_binary "${bin}/infinity-store" "/usr/bin/infinity-store"
+
+  # Consistent Windows 11 style icons for every app.
+  local icon_pair asset name
+  for icon_pair in "infinity-terminal:infinity-terminal" "files:infinity-file-manager" \
+    "brave:brave-browser" "monitor:infinity-task-manager" "network:infinity-network" \
+    "store:infinity-store" "settings:infinity-settings" "screenshot:infinity-screenshot" \
+    "thispc:infinity-thispc" "trash:infinity-trash"; do
+    asset="${icon_pair%%:*}"
+    name="${icon_pair#*:}"
+    [ -f "${RUST_DIR}/crates/infinity-desktop/assets/${asset}.png" ] || continue
+    install -Dm0644 "${RUST_DIR}/crates/infinity-desktop/assets/${asset}.png" \
+      "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/${name}.png"
+  done
+
+  # Screenshot (grim on Wayland) and internet time sync helpers.
+  install -Dm0755 "${RUST_DIR}/desktop/infinity-screenshot.sh" \
+    "${ROOTFS}/usr/bin/infinity-screenshot"
+  install -Dm0755 "${RUST_DIR}/desktop/time-sync.sh" \
+    "${ROOTFS}/usr/lib/infinity/time-sync"
   install -Dm0755 "${RUST_DIR}/desktop/infinity-session.sh" "${ROOTFS}/usr/bin/infinity-session"
 
   # Infinity File Manager (upstream Rust + Slint app, built by fetch script).
@@ -780,6 +921,7 @@ main() {
   build_rust
   bootstrap_rootfs
   mount_rootfs
+  install_rootfs_packages
   install_runtime
   install_kernel
   install_apps
