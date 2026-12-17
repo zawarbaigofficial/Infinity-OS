@@ -205,8 +205,12 @@ copy_dir() {
 install_runtime() {
   log "copying desktop binaries and libraries from the build host"
 
+  # The dynamic loader MUST match the rootfs glibc. Ubuntu 26.04 binaries
+  # segfault if the older build-host loader is copied over them.
   for loader in /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; do
-    [ -f "${loader}" ] && install -Dm0755 "${loader}" "${ROOTFS}${loader}"
+    if [ -f "${loader}" ] && [ ! -e "${ROOTFS}${loader}" ]; then
+      install -Dm0755 "${loader}" "${ROOTFS}${loader}"
+    fi
   done
 
   local bin path
@@ -246,13 +250,14 @@ install_runtime() {
   fi
 
   # udev: libinput (labwc input) and DRM need the udev database, so the ISO
-  # must run systemd-udevd. Copy the daemon, udevadm and the udev rules.
+  # must run systemd-udevd. Keep the rootfs udev when APT installed it.
   for bin in /usr/lib/systemd/systemd-udevd /usr/bin/udevadm; do
     [ -x "${bin}" ] || { warn "host is missing ${bin}"; continue; }
+    [ -e "${ROOTFS}${bin}" ] && continue
     install_binary "${bin}" "${bin}"
   done
-  copy_dir /usr/lib/udev/rules.d /usr/lib/udev/rules.d
-  copy_dir /etc/udev /etc/udev
+  [ -d "${ROOTFS}/usr/lib/udev/rules.d" ] || copy_dir /usr/lib/udev/rules.d /usr/lib/udev/rules.d
+  [ -d "${ROOTFS}/etc/udev" ] || copy_dir /etc/udev /etc/udev
 
   # NetworkManager Wi-Fi support: device plugins and the wpa_supplicant helper
   # come from the Ubuntu rootfs packages; only copy host files as fallback.
@@ -263,8 +268,8 @@ install_runtime() {
   # Data files the desktop needs: icon themes, GTK settings, pixbuf loaders,
   # GL drivers, fonts and terminal data.
   # xkbcommon needs the XKB keymap data or labwc aborts at startup.
-  copy_dir /usr/share/X11/xkb /usr/share/X11/xkb
-  copy_dir /usr/share/X11/locale /usr/share/X11/locale
+  [ -d "${ROOTFS}/usr/share/X11/xkb" ] || copy_dir /usr/share/X11/xkb /usr/share/X11/xkb
+  [ -d "${ROOTFS}/usr/share/X11/locale" ] || copy_dir /usr/share/X11/locale /usr/share/X11/locale
   copy_dir /usr/share/glvnd /usr/share/glvnd
   # glvnd loads the EGL driver from /usr/share/egl/egl_vendor.d. Without it
   # EGL reports "EGL_EXT_platform_base not supported".
@@ -278,7 +283,7 @@ install_runtime() {
   [ -f "${ROOTFS}/etc/ssl/certs/ca-certificates.crt" ] || copy_dir /etc/ssl/certs /etc/ssl/certs
   [ -d "${ROOTFS}/usr/share/ca-certificates" ] || copy_dir /usr/share/ca-certificates /usr/share/ca-certificates
   copy_dir /usr/share/glib-2.0/schemas /usr/share/glib-2.0/schemas
-  copy_dir /usr/share/fonts/truetype /usr/share/fonts/truetype
+  [ -d "${ROOTFS}/usr/share/fonts/truetype" ] || copy_dir /usr/share/fonts/truetype /usr/share/fonts/truetype
   # GTK applications and font handling need the fontconfig setup.
   copy_dir /etc/fonts /etc/fonts
   copy_dir /usr/share/mime /usr/share/mime
