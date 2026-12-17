@@ -220,6 +220,7 @@ install_runtime() {
   local gl lib
   for gl in /usr/lib/x86_64-linux-gnu/libEGL.so.1 \
     /usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0 \
+    /usr/lib/x86_64-linux-gnu/libwayland-egl.so.1 \
     /usr/lib/x86_64-linux-gnu/libGLESv2.so.2 \
     /usr/lib/x86_64-linux-gnu/libGL.so.1 \
     /usr/lib/x86_64-linux-gnu/libgbm.so.1 \
