@@ -13,7 +13,7 @@ Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 | App | What it does | Source |
 | --- | --- | --- |
 | **Infinity Desktop** | Native Rust desktop shell (egui/eframe): wallpapers, accent colours, shortcuts, taskbar, Start menu, quick settings, Wi-Fi/Ethernet panel, context menu | `rust-os/crates/infinity-desktop` |
-| **Infinity Terminal** | Integrated multi-tab terminal (egui_term + real PTY, `xterm-256color`, tabbed, copy/paste) | `rust-os/crates/infinity-desktop` + vendored `egui_term` |
+| **Infinity Terminal** | Real compositor-managed Wayland window with tabs, a real PTY (`xterm-256color`), copy/paste, snap/maximize/Alt+Tab | `rust-os/crates/infinity-desktop` + vendored `egui_term` |
 | **Infinity File Manager** | Modern two-pane file manager (Rust + Slint) | [zawarbaigofficial/Infinity-File-Manager](https://github.com/zawarbaigofficial/Infinity-File-Manager) |
 | **Brave Browser** | Default web browser | [brave/brave-browser](https://github.com/brave/brave-browser) |
 | **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage. Opens in a window with `Ctrl+Shift+Esc` and auto-updates from its GitHub releases | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
@@ -25,7 +25,14 @@ Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 | **udev-rs** | Plug-and-play driver probe from `sysfs` | Infinity OS crate |
 
 The desktop is labwc (Wayland compositor) running `infinity-desktop`, built with
-egui/eframe 0.29. XWayland is enabled so Wine and other X11 apps run on the
+egui/eframe 0.29. labwc handles real window management: move, resize, snap
+(`Super+Left/Right/Up/Down`), maximize (`Super+A`), minimize (`Super+H`), close
+(`Super+Q`), Alt+Tab / Alt+Shift+Tab, and four workspaces (`Super+1..4`,
+`Super+Shift+1..4` moves the active window). The taskbar quick settings panel
+(clock or battery button on the right) shows Wi-Fi, battery, display and recent
+notifications, with fast controls for network, Settings, Task Manager,
+screenshots and power. Display scaling (`ui_scale`, 75-200%) is in Settings →
+Mouse & touchpad. XWayland is enabled so Wine and other X11 apps run on the
 Wayland session. The bootloader is Limine, hybrid UEFI and BIOS.
 
 ## Get the ISO from GitHub Actions
@@ -126,7 +133,11 @@ build-live-iso.sh          ISO builder (local and CI)
   as the default browser for `http`, `https` and `text/html`.
 - **NetworkManager** is started by the live session; the desktop panel and
   Settings use `nmcli` to scan, connect and control the Wi-Fi radio. The session
-  unblocks the radio with `rfkill` and logs Wi-Fi state to the serial console.
+  unblocks the radio with `rfkill`, loads network drivers by modalias, logs
+  Wi-Fi state to the serial console, and builds the ISO with wireless firmware
+  from both a broad list and `modinfo -F firmware` references. Run
+  `infinity-wifi-report` (or Settings → Network & internet → Save Wi-Fi report)
+  to collect driver, firmware, rfkill, NetworkManager and kernel logs.
 - **Battery and clock** read `/sys/class/power_supply` and the system timezone.
   The clock syncs from an HTTPS time server once the network connects.
 - **APT / Ubuntu 26.04 LTS**: `sudo apt update`, `sudo apt upgrade` and

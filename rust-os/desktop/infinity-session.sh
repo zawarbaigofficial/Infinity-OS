@@ -69,8 +69,35 @@ if command -v udevadm >/dev/null 2>&1; then
   log "udev event2: $(udevadm info --query=property --name=/dev/input/event2 2>&1 | grep -E '^(ID_INPUT|DEVNAME|DEVPATH)' | tr '\n' ' ')"
 fi
 log "drm cards: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
+
+# Load the driver for every PCI network controller and USB interface by its
+# modalias. systemd-udevd usually does this, but some live setups miss a Wi-Fi
+# module (firmware is already in /lib/firmware). Loading by modalias is safe
+# when no match exists (modprobe returns silently).
+if command -v modprobe >/dev/null 2>&1; then
+  for alias_file in /sys/bus/pci/devices/*/modalias; do
+    [ -r "$alias_file" ] || continue
+    dev="${alias_file%/modalias}"
+    case "$(cat "$dev/class" 2>/dev/null || true)" in
+      0x02*)
+        alias="$(cat "$alias_file" 2>/dev/null || true)"
+        [ -n "$alias" ] && modprobe -q -b "$alias" 2>/dev/null || true
+        ;;
+    esac
+  done
+  for alias_file in /sys/bus/usb/devices/*/modalias; do
+    [ -r "$alias_file" ] || continue
+    alias="$(cat "$alias_file" 2>/dev/null || true)"
+    [ -n "$alias" ] && modprobe -q -b "$alias" 2>/dev/null || true
+  done
+  for mod in cfg80211 mac80211; do modprobe "$mod" 2>/dev/null || true; done
+fi
 log "network devices: $(ls /sys/class/net 2>/dev/null | tr '\n' ' ')"
 log "wireless: $(ls /sys/class/net/*/wireless 2>/dev/null | tr '\n' ' ')"
+log "wireless phys: $(ls /sys/class/ieee80211 2>/dev/null | tr '\n' ' ')"
+if [ ! -d /sys/class/ieee80211 ]; then
+  log "no wireless phy yet; recent wifi dmesg: $(dmesg 2>/dev/null | grep -iE 'firmware|iwl|rtl|rtw|ath|mt76|wifi|wlan' | tail -n 4 | tr '\n' '|')"
+fi
 
 # D-Bus system bus: needed by NetworkManager, Infinity Task Manager and other apps.
 mkdir -p /run/dbus
@@ -95,15 +122,17 @@ mkdir -p /run/NetworkManager /var/lib/NetworkManager /run/wpa_supplicant /etc/Ne
 if command -v NetworkManager >/dev/null 2>&1; then
   NetworkManager --no-daemon >/tmp/NetworkManager.log 2>&1 &
   i=0
-  while [ "$i" -lt 30 ]; do
+  while [ "$i" -lt 50 ]; do
     nmcli -t general status >/dev/null 2>&1 && break
     i=$((i + 1))
     sleep 0.4
   done
   nmcli radio wifi on 2>/dev/null || true
-  sleep 1
-  nmcli device wifi rescan 2>/dev/null || true
+  sleep 2
+  timeout 12 nmcli device wifi rescan >/dev/null 2>&1 || true
   log "NetworkManager started: $(nmcli -t -f STATE general 2>/dev/null | head -n1) radio=$(nmcli radio wifi 2>/dev/null) devices=$(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null | tr '\n' ';')"
+  log "wifi drivers: $(lsmod 2>/dev/null | grep -E 'cfg80211|mac80211|iwl|rtw|rtl|ath|mt76|brcm|mwifiex|rsi|wilc' | cut -d' ' -f1 | tr '\n' ' ')"
+  [ -d /sys/class/ieee80211 ] || log "warning: NetworkManager has no Wi-Fi phy; run infinity-wifi-report for details"
 else
   log "warning: NetworkManager is missing"
 fi

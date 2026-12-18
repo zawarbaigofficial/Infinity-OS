@@ -89,6 +89,13 @@ pub fn apply_theme(ctx: &egui::Context) {
     visuals.widgets.open = inactive;
     style.visuals = visuals;
     ctx.set_style(style);
+    // Apply the display scale saved by Infinity Settings (100 = normal).
+    let scale = config_value(&read_config(), "ui_scale", "100")
+        .parse::<f32>()
+        .unwrap_or(100.0)
+        .clamp(75.0, 200.0)
+        / 100.0;
+    ctx.set_zoom_factor(scale);
 }
 
 /// A card with the Windows 11 settings style: rounded surface, thin border.

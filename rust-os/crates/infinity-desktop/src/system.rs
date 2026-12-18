@@ -19,6 +19,8 @@ pub struct DesktopPrefs {
     pub accent: Color32,
     pub timezone: String,
     pub clock_24h: bool,
+    /// UI scale in percent (100 = normal, 125 = 125%%). Applied to egui apps.
+    pub ui_scale: u32,
 }
 
 fn accent_color(name: &str) -> Color32 {
@@ -39,6 +41,7 @@ impl Default for DesktopPrefs {
             accent: accent_color("cyan"),
             timezone: String::new(),
             clock_24h: true,
+            ui_scale: 100,
         }
     }
 }
@@ -65,6 +68,11 @@ pub fn load_prefs() -> DesktopPrefs {
         accent: accent_color(&accent_name),
         timezone,
         clock_24h: map.get("clock_24h").map(|v| v != "false").unwrap_or(true),
+        ui_scale: map
+            .get("ui_scale")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(100)
+            .clamp(75, 200),
     }
 }
 

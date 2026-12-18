@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <openbox_config xmlns="http://openbox.org/3.4/rc">
   <theme>
-    <name>Clearlooks</name>
+    <name>Infinity</name>
     <cornerRadius>10</cornerRadius>
     <titleLayout>NLIMC</titleLayout>
     <font place="ActiveWindow"><name>DejaVu Sans</name><size>10</size></font>
@@ -12,6 +12,25 @@
     <gap>6</gap>
     <adaptiveSync>no</adaptiveSync>
   </core>
+
+  <!-- Four workspaces, Zorin/Windows style: Super+1..4 switches, Super+Shift+1..4 moves the active window. -->
+  <desktops number="4">
+    <names>
+      <name>Main</name>
+      <name>Work</name>
+      <name>Code</name>
+      <name>Media</name>
+    </names>
+  </desktops>
+
+  <!-- Window switcher: Alt+Tab shows icons and titles. -->
+  <windowSwitcher show="yes" preview="yes" outlines="yes" />
+
+  <!-- Focus follows an explicit click. Alt+Tab cycles windows. -->
+  <focus>
+    <followMouse>no</followMouse>
+    <raiseOnFocus>yes</raiseOnFocus>
+  </focus>
 
   <!-- App windows open as normal Windows 11 styled windows, not full screen. -->
   <regions>
@@ -32,20 +51,32 @@
 
   <keyboard>
     <default />
+    <keybind key="W-Return"><action name="Execute" command="infinity-terminal" /></keybind>
     <keybind key="W-f"><action name="Execute" command="infinity-file-manager /home/live" /></keybind>
     <keybind key="W-e"><action name="Execute" command="infinity-settings" /></keybind>
     <keybind key="W-m"><action name="Execute" command="infinity-task-manager" /></keybind>
     <keybind key="C-S-Escape"><action name="Execute" command="infinity-task-manager" /></keybind>
     <keybind key="W-b"><action name="Execute" command="brave-browser" /></keybind>
     <keybind key="W-q"><action name="Close" /></keybind>
+    <keybind key="Alt+Print"><action name="Execute" command="infinity-screenshot" /></keybind>
     <keybind key="Print"><action name="Execute" command="infinity-screenshot" /></keybind>
     <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow" /></keybind>
     <keybind key="A-F4"><action name="Close" /></keybind>
+    <keybind key="W-h"><action name="Iconify" /></keybind>
     <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
     <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
     <keybind key="W-Up"><action name="SnapToEdge" direction="up" /></keybind>
     <keybind key="W-Down"><action name="SnapToEdge" direction="down" /></keybind>
     <keybind key="W-a"><action name="ToggleMaximize" /></keybind>
+    <keybind key="W-1"><action name="GoToDesktop" to="1" /></keybind>
+    <keybind key="W-2"><action name="GoToDesktop" to="2" /></keybind>
+    <keybind key="W-3"><action name="GoToDesktop" to="3" /></keybind>
+    <keybind key="W-4"><action name="GoToDesktop" to="4" /></keybind>
+    <keybind key="W-S-1"><action name="SendToDesktop" to="1" follow="false" /></keybind>
+    <keybind key="W-S-2"><action name="SendToDesktop" to="2" follow="false" /></keybind>
+    <keybind key="W-S-3"><action name="SendToDesktop" to="3" follow="false" /></keybind>
+    <keybind key="W-S-4"><action name="SendToDesktop" to="4" follow="false" /></keybind>
   </keyboard>
 
   <windowRules>

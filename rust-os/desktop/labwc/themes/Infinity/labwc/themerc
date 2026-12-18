@@ -1,0 +1,61 @@
+# Infinity OS theme for labwc.
+# Matches the native Infinity Desktop surfaces: dark navy titlebars, soft blue
+# borders, cyan focus accents and rounded corners (set in rc.xml).
+border.width: 1
+window.titlebar.padding.width: 0
+window.titlebar.padding.height: 0
+
+# Window borders
+window.active.border.color: #3B82F6
+window.inactive.border.color: #242A3A
+window.active.indicator.toggled-keybind.color: #63E2FF
+
+# Titlebars
+window.*.title.bg: Solid
+window.active.title.bg.color: #181B24
+window.inactive.title.bg.color: #11141C
+window.active.label.text.color: #E6ECF5
+window.inactive.label.text.color: #8A94A8
+window.label.text.justify: center
+
+# Buttons
+window.button.width: 28
+window.button.height: 28
+window.button.spacing: 2
+window.button.hover.bg.color: #2A3044
+window.button.hover.bg.corner-radius: 6
+window.active.button.unpressed.image.color: #E6ECF5
+window.inactive.button.unpressed.image.color: #8A94A8
+
+# Menus
+menu.border.width: 1
+menu.border.color: #2A3044
+menu.items.bg.color: #181B24
+menu.items.text.color: #E6ECF5
+menu.items.active.bg.color: #2A3044
+menu.items.active.text.color: #FFFFFF
+menu.items.padding.x: 10
+menu.items.padding.y: 5
+menu.separator.color: #2A3044
+menu.title.bg.color: #181B24
+menu.title.text.color: #E6ECF5
+
+# Window switcher / OSD
+osd.bg.color: #181B24
+osd.border.color: #3B82F6
+osd.border.width: 1
+osd.label.text.color: #E6ECF5
+osd.window-switcher.style-classic.width: 520
+osd.window-switcher.style-classic.item.active.bg.color: #2A3044
+osd.window-switcher.style-classic.item.active.border.color: #63E2FF
+osd.workspace-switcher.boxes.width: 18
+osd.workspace-switcher.boxes.height: 18
+osd.workspace-switcher.boxes.border.width: 2
+
+# Snap preview overlay
+snapping.overlay.region.border.width: 2
+snapping.overlay.edge.border.width: 2
+snapping.overlay.region.border.color: #63E2FF
+snapping.overlay.edge.border.color: #63E2FF
+snapping.overlay.region.bg.color: #3B82F633
+snapping.overlay.edge.bg.color: #3B82F633

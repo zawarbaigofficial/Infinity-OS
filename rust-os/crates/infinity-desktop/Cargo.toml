@@ -4,6 +4,18 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "infinity_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "infinity-desktop"
+path = "src/main.rs"
+
+[[bin]]
+name = "infinity-terminal"
+path = "src/bin/infinity-terminal.rs"
+
 [dependencies]
 eframe = "0.29"
 egui_extras = { version = "0.29", features = ["image"] }

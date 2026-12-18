@@ -157,7 +157,7 @@ install_rootfs_packages() {
   chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
     apt-get install -y --no-install-recommends \
     sudo ufw grim xwayland network-manager wpasupplicant dbus wl-clipboard \
-    curl ca-certificates rfkill tzdata fonts-dejavu-core ||
+    curl ca-certificates rfkill iw pciutils usbutils tzdata fonts-dejavu-core ||
     die "installing the Ubuntu runtime packages failed"
   # Refresh the lists so Infinity Store has package names before Wi-Fi connects.
   chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
@@ -442,18 +442,54 @@ install_host_kernel() {
 }
 
 # Laptop WiFi, GPU and Bluetooth firmware from the build host.
+#
+# Linux Wi-Fi cards need both the kernel driver module and the matching
+# firmware blob at /lib/firmware. The copy below has two passes:
+#   1. a broad set of common Wi-Fi/GPU/Bluetooth firmware directories and files;
+#   2. every firmware file referenced by wireless, USB-network and Bluetooth
+#      kernel modules (read with `modinfo -F firmware`). Pass 2 catches newer
+#      cards whose firmware path is not in the fixed list (rt2870.bin, mt7925,
+#      rsi, mwifiex, wl12xx, intel/Bluetooth, ...).
 install_firmware() {
+  local fwroot="/lib/firmware"
+  [ -d "${fwroot}" ] || fwroot="/usr/lib/firmware"
+  mkdir -p "${ROOTFS}/lib/firmware"
   local fw fwdir
-  for fwdir in iwlwifi-*.ucode iwlwifi*.ucode amdgpu i915 rtw88 rtw89 ath10k \
-    ath11k ath12k ath6k ath9k_htc brcm mrvl qca qcom mediatek mt76 rtlwifi rtl_nic \
-    rtl8188efw.bin rtl8192e* rtl8712u.bin rtl8762* rtl8821* libertas ti-connectivity \
+  for fwdir in iwlwifi-*.ucode iwlwifi*.ucode amdgpu i915 xe intel rtw88 rtw89 \
+    ath10k ath11k ath12k ath6k ath9k_htc brcm mrvl qca qcom mediatek mt76 \
+    rtlwifi rtl_nic rtl8188efw.bin rtl8192e* rtl8712u.bin rtl8762* rtl8821* \
+    rt2870.bin rt3070.bin rt73.bin ar9170.fw zd1211* carl9170* rsi mwifiex* \
+    wilc* wl1271-nvs.bin wl18xx-conf.bin wl1251* wl12xx* libertas ti-connectivity \
     regulatory.db regulatory.db.p7s; do
-    for fw in /lib/firmware/${fwdir}; do
+    for fw in "${fwroot}"/${fwdir}; do
       [ -e "${fw}" ] || continue
-      mkdir -p "${ROOTFS}/lib/firmware"
       cp -a "${fw}" "${ROOTFS}/lib/firmware/" 2>/dev/null || true
     done
   done
+
+  # Pass 2: firmware requested by the installed kernel's network modules.
+  local modroot version modfw
+  if modroot="$(rootfs_module_root)" && command -v modinfo >/dev/null 2>&1; then
+    version="$(ls -1 "${modroot}" | head -n1)"
+    while IFS= read -r modfw; do
+      [ -n "${modfw}" ] || continue
+      case "${modfw}" in
+        /*|*' '*) continue ;;
+      esac
+      [ -e "${ROOTFS}/lib/firmware/${modfw}" ] && continue
+      [ -e "${fwroot}/${modfw}" ] || continue
+      mkdir -p "$(dirname "${ROOTFS}/lib/firmware/${modfw}")"
+      cp -L "${fwroot}/${modfw}" "${ROOTFS}/lib/firmware/${modfw}" 2>/dev/null || true
+    done < <(find "${modroot}/${version}" \
+        \( -path '*/drivers/net/wireless/*' -o -path '*/drivers/net/usb/*' \
+           -o -path '*/drivers/bluetooth/*' \) -name '*.ko*' -print0 2>/dev/null |
+      xargs -0 -r -n1 modinfo -F firmware 2>/dev/null | sort -u)
+  fi
+
+  local fw_count
+  fw_count="$(find "${ROOTFS}/lib/firmware" \( -type f -o -type l \) 2>/dev/null | wc -l)"
+  [ "${fw_count}" -gt 0 ] || warn "no firmware files copied; Wi-Fi and GPU may not work"
+  log "firmware ready (${fw_count} files from ${fwroot})"
 }
 
 install_kernel() {
@@ -509,6 +545,10 @@ configure_rootfs() {
     "${home}/.local/share/Trash/files" "${home}/.local/share/Trash/info" \
     "${home}/Desktop" "${home}/Documents" "${home}/Downloads" "${home}/Pictures"
   cp "${RUST_DIR}/desktop/labwc/rc.xml" "${home}/.config/labwc/rc.xml"
+  # Infinity theme for labwc window decorations, menus and workspace switcher.
+  mkdir -p "${ROOTFS}/usr/share/themes/Infinity/labwc"
+  install -Dm0644 "${RUST_DIR}/desktop/labwc/themes/Infinity/labwc/themerc" \
+    "${ROOTFS}/usr/share/themes/Infinity/labwc/themerc"
   cat > "${home}/.config/labwc/environment" <<'ENVEOF'
 XKB_DEFAULT_LAYOUT=us
 XCURSOR_SIZE=24
@@ -524,6 +564,7 @@ keyboard_layout=us
 cursor_size=24
 natural_scroll=false
 tap_click=true
+ui_scale=100
 camera=true
 microphone=true
 location=false
@@ -599,6 +640,7 @@ Comment=Infinity OS desktop session
 Exec=/usr/bin/infinity-session
 Type=Application
 EOF
+  write_desktop_entry "Infinity Terminal" "Integrated multi-tab terminal" "infinity-terminal" "infinity-terminal"
   write_desktop_entry "Infinity File Manager" "File manager" "infinity-file-manager %U" "infinity-file-manager"
   write_desktop_entry "Brave Browser" "Web browser" "brave-browser %U" "brave-browser"
   write_desktop_entry "Infinity Task Manager" "Task manager and performance monitor" "infinity-task-manager" "infinity-task-manager"
@@ -643,6 +685,8 @@ install_apps() {
   # Native Rust desktop shell (egui/eframe): wallpaper, taskbar, Start menu,
   # Wi-Fi panel and the integrated Infinity Terminal.
   install_binary "${bin}/infinity-desktop" "/usr/bin/infinity-desktop"
+  # Real compositor-managed terminal window (snap, maximize, Alt+Tab).
+  install_binary "${bin}/infinity-terminal" "/usr/bin/infinity-terminal"
   install_binary "${bin}/infinity-settings" "/usr/bin/infinity-settings"
   install_binary "${bin}/infinity-store" "/usr/bin/infinity-store"
 
@@ -659,11 +703,13 @@ install_apps() {
       "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/${name}.png"
   done
 
-  # Screenshot (grim on Wayland) and internet time sync helpers.
+  # Screenshot (grim on Wayland), internet time sync and Wi-Fi diagnostics.
   install -Dm0755 "${RUST_DIR}/desktop/infinity-screenshot.sh" \
     "${ROOTFS}/usr/bin/infinity-screenshot"
   install -Dm0755 "${RUST_DIR}/desktop/time-sync.sh" \
     "${ROOTFS}/usr/lib/infinity/time-sync"
+  install -Dm0755 "${RUST_DIR}/desktop/infinity-wifi-report.sh" \
+    "${ROOTFS}/usr/bin/infinity-wifi-report"
   install -Dm0755 "${RUST_DIR}/desktop/infinity-session.sh" "${ROOTFS}/usr/bin/infinity-session"
 
   # Infinity File Manager (upstream Rust + Slint app, built by fetch script).

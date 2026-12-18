@@ -81,6 +81,58 @@ Rules:
 
 ## Work log
 
+### 2026-12-18 — Wi-Fi reliability, real terminal window, quick settings, workspaces
+- **Agent:** Codebuff / Buffy
+- **Commit:** pending
+- **Changed:**
+  - **Wi-Fi build/rootfs:** rootfs installs `iw`, `pciutils` and `usbutils` for
+    diagnostics. `install_firmware` now copies a broader wireless firmware list
+    and adds every firmware file referenced by wireless, USB-network and
+    Bluetooth modules via `modinfo -F firmware` (covers rt2870, mt7925, rsi,
+    mwifiex, Intel and others). It logs the firmware file count and warns when
+    no firmware was copied.
+  - **Session:** loads Wi-Fi/USB drivers by PCI/USB modalias after udev, logs
+    wireless PHY, loaded drivers and recent Wi-Fi dmesg when no PHY exists,
+    waits longer for NetworkManager, and bounds `nmcli device wifi rescan` with a
+    timeout.
+  - **Wi-Fi UI:** periodic scans read NetworkManager's cached list
+    (`--rescan no`) instead of forcing a radio scan every 10 s; explicit Refresh
+    forces a scan with a 25 s timeout. Connected SSID uses the active scan
+    result. Enable-Wi-Fi waits for the radio and reports success even if the
+    first scan is still running.
+  - **Diagnostics:** new `infinity-wifi-report` command writes
+    `/home/live/wifi-report.txt` with `lspci -nnk`, `lsusb`, `ip -d link`,
+    `rfkill`, `iw dev`, `nmcli`, logs, modules and dmesg. Settings → Network has
+    a **Save Wi-Fi report** button.
+  - **Real window management:** new `infinity-terminal` binary is a normal
+    labwc-managed Wayland window (move, resize, snap, maximize, minimize,
+    Alt+Tab) instead of an in-app floating window. Desktop, taskbar, Start menu
+    and right-click menu launch it externally. Crate is now a lib with two bins.
+  - **labwc:** added four workspaces (`Super+1..4`, `Super+Shift+1..4`),
+    `Alt+Shift+Tab` previous window, `Super+H` minimize, `Super+Return` terminal,
+    window switcher, focus settings and a custom `Infinity` theme.
+  - **Shell UI:** new taskbar Quick settings panel (click clock/battery/volume)
+    with Wi-Fi/Ethernet state, Turn Wi-Fi on, battery detail, display size,
+    date/time, recent notifications, Settings/Task Manager/Screenshot/power
+    actions. UI scale 75-200% (`ui_scale`) is saved in settings and applied to
+    desktop, terminal, Settings and Store.
+- **Files:** `build-live-iso.sh`, `rust-os/desktop/infinity-session.sh`,
+  `rust-os/desktop/infinity-wifi-report.sh` (new),
+  `rust-os/desktop/labwc/rc.xml`,
+  `rust-os/desktop/labwc/themes/Infinity/labwc/themerc` (new),
+  `rust-os/crates/infinity-desktop/Cargo.toml`, `src/lib.rs` (new),
+  `src/main.rs`, `src/network.rs`, `src/system.rs`, `src/terminal.rs`,
+  `src/bin/infinity-terminal.rs` (new), `rust-os/crates/infinity-control/src/lib.rs`,
+  `rust-os/crates/infinity-control/src/settings.rs`, `README.md`
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed; `sh -n` on session and Wi-Fi report scripts passed; `bash -n
+  build-live-iso.sh` passed; `rc.xml` XML parse passed.
+- **Not checked:** GUI not viewed; no real Wi-Fi hardware test; ISO/QEMU build
+  result pending after push.
+- **Next:** Run the ISO workflow, boot on a laptop, run `infinity-wifi-report`
+  if Wi-Fi fails, and verify terminal snapping, Alt+Tab, workspaces and quick
+  settings visually.
+
 ### 2026-12-18 — Add AGENTS.md and WORKING.md for multi-agent work
 - **Agent:** Codebuff / Buffy
 - **Commit:** pending

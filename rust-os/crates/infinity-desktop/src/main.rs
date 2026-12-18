@@ -6,10 +6,9 @@
 //! **Infinity Terminal** with tabs and a real Linux shell.
 #![allow(float_literal_f32_fallback)]
 
-mod network;
-mod system;
-mod terminal;
-mod theme;
+use infinity_desktop::network::{self, NetworkSnapshot, WifiNetwork};
+use infinity_desktop::system::{self, DesktopPrefs};
+use infinity_desktop::theme;
 
 use std::fs;
 use std::io::Write;
@@ -20,9 +19,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Stroke, Vec2,
 };
-use network::{NetworkSnapshot, WifiNetwork};
-use system::DesktopPrefs;
-use terminal::InfinityTerminal;
 
 const TASKBAR_H: f32 = 56.0;
 
@@ -178,7 +174,8 @@ fn launch_external(id: AppId) {
         AppId::Store => Command::new("infinity-store"),
         AppId::Settings => Command::new("infinity-settings"),
         AppId::Screenshot => Command::new("infinity-screenshot"),
-        AppId::Terminal | AppId::Network => return,
+        AppId::Terminal => Command::new("infinity-terminal"),
+        AppId::Network => return,
     };
     let name = app_entry(id).name;
     let mut cmd = cmd;
@@ -214,10 +211,12 @@ struct DesktopApp {
     start_search: String,
     focus_search: bool,
     network_open: bool,
+    quick_open: bool,
     net: NetworkSnapshot,
     net_rx: Option<Receiver<NetworkSnapshot>>,
     net_action_rx: Option<Receiver<Result<String, String>>>,
     net_last_scan: Option<Instant>,
+    net_rescanned_at: Instant,
     net_selected: Option<String>,
     net_password: String,
     net_message: Option<String>,
@@ -232,8 +231,9 @@ struct DesktopApp {
     select_all: bool,
     context_menu: Option<(Pos2, Option<AppId>)>,
     last_tick: u64,
-    terminal: InfinityTerminal,
+    applied_scale: f32,
     toast: Option<(String, Instant)>,
+    notify_log: Vec<(String, Instant)>,
 }
 
 impl DesktopApp {
@@ -241,6 +241,8 @@ impl DesktopApp {
         theme::apply(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let prefs = system::load_prefs();
+        let applied_scale = (prefs.ui_scale as f32 / 100.0).clamp(0.75, 2.0);
+        cc.egui_ctx.set_zoom_factor(applied_scale);
         let (clock, date) = system::clock_strings(&prefs);
         let battery = system::battery_info().and_then(|b| b.percent);
         let battery_detail = system::battery_info()
@@ -254,10 +256,12 @@ impl DesktopApp {
             start_search: String::new(),
             focus_search: false,
             network_open: false,
+            quick_open: false,
             net: NetworkSnapshot::default(),
-            net_rx: Some(network::spawn_scan()),
+            net_rx: Some(network::spawn_scan(true)),
             net_action_rx: None,
             net_last_scan: Some(Instant::now()),
+            net_rescanned_at: Instant::now(),
             net_selected: None,
             net_password: String::new(),
             net_message: None,
@@ -272,20 +276,21 @@ impl DesktopApp {
             select_all: false,
             context_menu: None,
             last_tick: 0,
-            terminal: InfinityTerminal::new(),
+            applied_scale,
             toast: None,
+            notify_log: Vec::new(),
         }
     }
 
-    fn open_app(&mut self, ctx: &egui::Context, id: AppId) {
+    fn open_app(&mut self, _ctx: &egui::Context, id: AppId) {
         self.launcher_open = false;
         match id {
-            AppId::Terminal => self.terminal.open_window(ctx),
             AppId::Network => {
                 self.launcher_open = false;
+                self.quick_open = false;
                 self.network_open = !self.network_open;
                 if self.network_open {
-                    self.start_scan();
+                    self.start_scan(true);
                 }
             }
             AppId::Screenshot => self.screenshot_feedback(),
@@ -293,13 +298,18 @@ impl DesktopApp {
         }
     }
 
-    fn start_scan(&mut self) {
+    /// Start a background scan. `force` asks NetworkManager for a fresh radio
+    /// scan; otherwise the cached list is read (fast, safe for periodic polls).
+    fn start_scan(&mut self, force: bool) {
         if self.net_busy || self.net_rx.is_some() {
             return;
         }
         self.net_last_scan = Some(Instant::now());
-        self.net_message = None;
-        self.net_rx = Some(network::spawn_scan());
+        if force {
+            self.net_rescanned_at = Instant::now();
+            self.net_message = None;
+        }
+        self.net_rx = Some(network::spawn_scan(force));
     }
 
     fn poll_network(&mut self) {
@@ -325,9 +335,12 @@ impl DesktopApp {
                     }
                 }
                 self.net_last_scan = None;
+                // Force the next poll to refresh the radio list so a newly
+                // enabled/connected Wi-Fi adapter shows networks immediately.
+                self.net_rescanned_at = Instant::now() - Duration::from_secs(30);
             }
         }
-        let interval = if self.network_open { 10 } else { 20 };
+        let interval = if self.network_open { 8 } else { 20 };
         if self.net_rx.is_none()
             && !self.net_busy
             && self
@@ -335,12 +348,31 @@ impl DesktopApp {
                 .map(|t| t.elapsed() > Duration::from_secs(interval))
                 .unwrap_or(true)
         {
-            self.start_scan();
+            let force = self.network_open
+                && self.net_rescanned_at.elapsed() > Duration::from_secs(25);
+            self.start_scan(force);
         }
     }
 
     fn show_toast(&mut self, msg: &str) {
-        self.toast = Some((msg.to_string(), Instant::now()));
+        let entry = (msg.to_string(), Instant::now());
+        self.toast = Some(entry.clone());
+        self.notify_log.insert(0, entry);
+        self.notify_log.truncate(6);
+    }
+
+    /// Enable Wi-Fi in the background (shared by the network and quick panels).
+    fn begin_enable_wifi(&mut self) {
+        if self.net_action_rx.is_some() {
+            return;
+        }
+        self.net_busy = true;
+        self.net_message = Some("Turning Wi-Fi on…".to_string());
+        let (tx_res, rx_res) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx_res.send(network::enable_wifi());
+        });
+        self.net_action_rx = Some(rx_res);
     }
 
     fn paint_wallpaper(&self, painter: &egui::Painter, rect: Rect) {
@@ -505,7 +537,7 @@ impl DesktopApp {
         }
     }
 
-    fn draw_taskbar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, screen: Rect) {
+    fn draw_taskbar(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context, screen: Rect) {
         let bar = Rect::from_min_size(
             Pos2::new(screen.left(), screen.bottom() - TASKBAR_H),
             Vec2::new(screen.width(), TASKBAR_H),
@@ -543,6 +575,7 @@ impl DesktopApp {
         if start_resp.clicked() {
             self.launcher_open = !self.launcher_open;
             self.network_open = false;
+            self.quick_open = false;
             if self.launcher_open {
                 self.focus_search = true;
             }
@@ -573,6 +606,7 @@ impl DesktopApp {
         if search_resp.clicked() {
             self.launcher_open = !self.launcher_open;
             self.network_open = false;
+            self.quick_open = false;
             self.focus_search = self.launcher_open;
         }
 
@@ -583,7 +617,7 @@ impl DesktopApp {
             let r = Rect::from_center_size(Pos2::new(x + 20.0, center_y), Vec2::splat(40.0));
             x += 46.0;
             let resp = ui.interact(r, egui::Id::new(("tb-app", app.name)), egui::Sense::click());
-            let running = *id == AppId::Terminal && self.terminal.is_open();
+            let running = false;
             if resp.hovered() || resp.is_pointer_button_down_on() {
                 p.rect_filled(r, Rounding::same(8.0), theme::ELEVATED);
             }
@@ -600,13 +634,11 @@ impl DesktopApp {
                 );
             }
             if resp.clicked() {
-                if *id == AppId::Terminal {
-                    self.terminal.taskbar_click(ctx);
-                } else if *id == AppId::Network {
+                if *id == AppId::Network {
                     self.network_open = !self.network_open;
                     self.launcher_open = false;
                     if self.network_open {
-                        self.start_scan();
+                        self.start_scan(true);
                     }
                 } else {
                     launch_external(*id);
@@ -624,6 +656,10 @@ impl DesktopApp {
             Pos2::new(right - 96.0, bar.top() + 9.0),
             Vec2::new(96.0, 38.0),
         );
+        let clock_resp = ui.interact(clock_rect, egui::Id::new("tb-clock"), egui::Sense::click());
+        if clock_resp.hovered() || self.quick_open {
+            p.rect_filled(clock_rect, Rounding::same(6.0), theme::ELEVATED);
+        }
         p.text(
             Pos2::new(clock_rect.right(), clock_rect.top() + 9.0),
             Align2::RIGHT_CENTER,
@@ -638,6 +674,11 @@ impl DesktopApp {
             FontId::proportional(11.0),
             theme::TEXT_DIM,
         );
+        if clock_resp.clicked() {
+            self.quick_open = !self.quick_open;
+            self.launcher_open = false;
+            self.network_open = false;
+        }
         right = clock_rect.left() - 10.0;
 
         // Battery / AC.
@@ -652,7 +693,7 @@ impl DesktopApp {
         let battery_resp = ui.interact(
             battery_rect,
             egui::Id::new("tb-battery"),
-            egui::Sense::hover(),
+            egui::Sense::click(),
         );
         let bx = battery_rect.left() + 15.0;
         p.rect_stroke(
@@ -685,6 +726,11 @@ impl DesktopApp {
             FontId::proportional(11.5),
             theme::TEXT,
         );
+        if battery_resp.clicked() {
+            self.quick_open = !self.quick_open;
+            self.launcher_open = false;
+            self.network_open = false;
+        }
         if battery_resp.hovered() {
             battery_resp.on_hover_text(&self.battery_detail);
         }
@@ -692,6 +738,10 @@ impl DesktopApp {
 
         // Volume glyph.
         let vol_rect = Rect::from_center_size(Pos2::new(right - 16.0, center_y), Vec2::splat(32.0));
+        let vol_resp = ui.interact(vol_rect, egui::Id::new("tb-volume"), egui::Sense::click());
+        if vol_resp.hovered() || self.quick_open {
+            p.rect_filled(vol_rect, Rounding::same(6.0), theme::ELEVATED);
+        }
         let vc = vol_rect.center();
         p.line_segment([vc + Vec2::new(-9.0, -2.0), vc + Vec2::new(-5.0, -2.0)], Stroke::new(1.3, theme::TEXT_DIM));
         p.line_segment([vc + Vec2::new(-5.0, -2.0), vc + Vec2::new(-1.0, -6.0)], Stroke::new(1.3, theme::TEXT_DIM));
@@ -700,6 +750,11 @@ impl DesktopApp {
         p.line_segment([vc + Vec2::new(-5.0, 2.0), vc + Vec2::new(-9.0, 2.0)], Stroke::new(1.3, theme::TEXT_DIM));
         p.line_segment([vc + Vec2::new(-9.0, 2.0), vc + Vec2::new(-9.0, -2.0)], Stroke::new(1.3, theme::TEXT_DIM));
         p.circle_stroke(vc + Vec2::new(1.0, 0.0), 6.0, Stroke::new(1.2, theme::TEXT_DIM));
+        if vol_resp.clicked() {
+            self.quick_open = !self.quick_open;
+            self.launcher_open = false;
+            self.network_open = false;
+        }
         right = vol_rect.left() - 4.0;
 
         // Wi-Fi button + connected SSID.
@@ -738,8 +793,9 @@ impl DesktopApp {
         if wifi_resp.clicked() {
             self.network_open = !self.network_open;
             self.launcher_open = false;
+            self.quick_open = false;
             if self.network_open {
-                self.start_scan();
+                self.start_scan(true);
             }
         }
         if wifi_resp.hovered() {
@@ -891,10 +947,226 @@ impl DesktopApp {
         let _ = menu_rect;
     }
 
+    fn draw_quick_panel(&mut self, ctx: &egui::Context, screen: Rect) {
+        if !self.quick_open {
+            return;
+        }
+        let width = 344.0;
+        let height = 448.0;
+        let pos = Pos2::new(
+            (screen.right() - width - 14.0).max(12.0),
+            screen.bottom() - TASKBAR_H - 12.0 - height,
+        );
+        let snapshot = self.net.clone();
+        let battery_detail = self.battery_detail.clone();
+        let battery_text = match self.battery {
+            Some(p) => format!("{p}% · {}", self.battery_status),
+            None => "AC power".to_string(),
+        };
+        let clock = self.clock.clone();
+        let date = self.date.clone();
+        let accent = self.prefs.accent;
+        let display = format!("{} × {}", screen.width().round(), screen.height().round());
+        let notes: Vec<String> = self
+            .notify_log
+            .iter()
+            .take(4)
+            .map(|(m, _)| m.clone())
+            .collect();
+        let message = self.net_message.clone();
+        let busy = self.net_busy;
+
+        let mut close = false;
+        let mut open_network = false;
+        let mut enable_wifi = false;
+        let mut open_settings = false;
+        let mut open_task_manager = false;
+        let mut take_screenshot = false;
+        let mut do_power_off = false;
+        let mut do_restart = false;
+
+        egui::Area::new(egui::Id::new("quick-panel"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(Color32::from_rgb(0x14, 0x18, 0x23))
+                    .rounding(Rounding::same(12.0))
+                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .shadow(theme::popup_shadow())
+                    .inner_margin(egui::Margin::same(16.0))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 32.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Quick settings").size(15.0).strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("✕").clicked() {
+                                    close = true;
+                                }
+                            });
+                        });
+                        ui.add_space(6.0);
+
+                        // Wi-Fi and network summary tile.
+                        let wifi_status = if let Some(ssid) = &snapshot.connected_ssid {
+                            format!("Connected to {ssid}")
+                        } else if let Some(wired) = &snapshot.connected_wired {
+                            format!("Ethernet: {wired}")
+                        } else if !snapshot.available {
+                            "NetworkManager is starting…".to_string()
+                        } else if !snapshot.has_wifi {
+                            "No Wi-Fi adapter found".to_string()
+                        } else if !snapshot.wifi_enabled {
+                            "Wi-Fi is turned off".to_string()
+                        } else {
+                            "Not connected".to_string()
+                        };
+                        if ui
+                            .add_sized(
+                                [ui.available_width(), 46.0],
+                                egui::Button::new(
+                                    RichText::new(format!("  Wi-Fi  ·  {wifi_status}")).size(12.5),
+                                )
+                                .fill(theme::ELEVATED)
+                                .rounding(Rounding::same(8.0)),
+                            )
+                            .clicked()
+                        {
+                            open_network = true;
+                        }
+                        if snapshot.available && snapshot.has_wifi && !snapshot.wifi_enabled {
+                            if ui
+                                .add_enabled(
+                                    !busy,
+                                    egui::Button::new(RichText::new("Turn Wi-Fi on").strong())
+                                        .fill(theme::ACCENT_BLUE),
+                                )
+                                .clicked()
+                            {
+                                enable_wifi = true;
+                            }
+                        }
+                        if let Some(msg) = &message {
+                            ui.label(RichText::new(msg).size(11.5).color(theme::TEXT_DIM));
+                        }
+                        ui.add_space(8.0);
+
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Power").size(11.0).color(theme::TEXT_DIM).strong());
+                                ui.label(RichText::new(&battery_text).size(13.0));
+                                ui.label(RichText::new(&battery_detail).size(11.0).color(theme::TEXT_DIM));
+                            });
+                        });
+                        ui.add_space(8.0);
+
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Display").size(11.0).color(theme::TEXT_DIM).strong());
+                                ui.label(RichText::new(&display).size(13.0));
+                            });
+                            ui.add_space(20.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Date & time").size(11.0).color(theme::TEXT_DIM).strong());
+                                ui.label(RichText::new(format!("{clock} · {date}")).size(13.0));
+                            });
+                        });
+                        ui.add_space(8.0);
+                        ui.separator();
+
+                        ui.label(RichText::new("Notifications").size(11.0).color(theme::TEXT_DIM).strong());
+                        if notes.is_empty() {
+                            ui.label(
+                                RichText::new("No new notifications")
+                                    .size(11.5)
+                                    .color(theme::TEXT_DIM),
+                            );
+                        } else {
+                            for note in &notes {
+                                ui.label(RichText::new(format!("•  {note}")).size(11.5));
+                            }
+                        }
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Network & Wi-Fi").clicked() {
+                                open_network = true;
+                            }
+                            if ui.button("All settings").clicked() {
+                                open_settings = true;
+                            }
+                            if ui.button("Task Manager").clicked() {
+                                open_task_manager = true;
+                            }
+                            if ui.button("Screenshot").clicked() {
+                                take_screenshot = true;
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new("⏻  Power off").size(12.0))
+                                        .fill(theme::ELEVATED),
+                                )
+                                .clicked()
+                            {
+                                do_power_off = true;
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new("↻  Restart").size(12.0))
+                                        .fill(theme::ELEVATED),
+                                )
+                                .clicked()
+                            {
+                                do_restart = true;
+                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(RichText::new("Infinity OS").color(accent).size(11.0));
+                            });
+                        });
+                    });
+            });
+
+        if close {
+            self.quick_open = false;
+        }
+        if open_network {
+            self.quick_open = false;
+            self.network_open = true;
+            self.start_scan(true);
+        }
+        if enable_wifi {
+            self.begin_enable_wifi();
+        }
+        if open_settings {
+            self.quick_open = false;
+            launch_external(AppId::Settings);
+        }
+        if open_task_manager {
+            self.quick_open = false;
+            launch_external(AppId::Monitor);
+        }
+        if take_screenshot {
+            self.quick_open = false;
+            self.screenshot_feedback();
+        }
+        if do_power_off {
+            power_off();
+        }
+        if do_restart {
+            restart();
+        }
+    }
+
     fn draw_network_panel(&mut self, ctx: &egui::Context, screen: Rect) {
         if !self.network_open {
             return;
         }
+        self.quick_open = false;
         let width = 356.0;
         let height = 438.0;
         let pos = Pos2::new(
@@ -1165,16 +1437,10 @@ impl DesktopApp {
         }
         if refresh {
             self.net_last_scan = None;
-            self.start_scan();
+            self.start_scan(true);
         }
-        if enable_wifi && self.net_action_rx.is_none() {
-            self.net_busy = true;
-            self.net_message = Some("Turning Wi-Fi on…".to_string());
-            let (tx_res, rx_res) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx_res.send(network::enable_wifi());
-            });
-            self.net_action_rx = Some(rx_res);
+        if enable_wifi {
+            self.begin_enable_wifi();
         }
         if let Some(net) = select {
             if self.net_selected.as_deref() == Some(net.ssid.as_str()) {
@@ -1315,7 +1581,7 @@ impl DesktopApp {
                 "terminal" => {
                     self.launcher_open = false;
                     self.network_open = false;
-                    self.terminal.open_window(ctx);
+                    launch_external(AppId::Terminal);
                 }
                 "select_all" => {
                     self.select_all = true;
@@ -1344,6 +1610,11 @@ impl eframe::App for DesktopApp {
         if now != self.last_tick {
             self.last_tick = now;
             self.prefs = system::load_prefs();
+            let scale = (self.prefs.ui_scale as f32 / 100.0).clamp(0.75, 2.0);
+            if (self.applied_scale - scale).abs() > 0.001 {
+                ctx.set_zoom_factor(scale);
+                self.applied_scale = scale;
+            }
             let (clock, date) = system::clock_strings(&self.prefs);
             self.clock = clock;
             self.date = date;
@@ -1364,8 +1635,6 @@ impl eframe::App for DesktopApp {
         if task_manager_hotkey {
             launch_external(AppId::Monitor);
         }
-        self.terminal.poll();
-        self.terminal.handle_hotkeys(ctx);
         self.poll_network();
         if let Some((_, at)) = &self.toast {
             if at.elapsed() > Duration::from_secs(4) {
@@ -1400,6 +1669,7 @@ impl eframe::App for DesktopApp {
                 if bg.clicked() {
                     self.launcher_open = false;
                     self.network_open = false;
+                    self.quick_open = false;
                     self.context_menu = None;
                     self.selected_icon = None;
                     self.select_all = false;
@@ -1411,6 +1681,7 @@ impl eframe::App for DesktopApp {
                     self.context_menu = Some((pos, None));
                     self.launcher_open = false;
                     self.network_open = false;
+                    self.quick_open = false;
                     self.selected_icon = None;
                     self.select_all = false;
                 }
@@ -1419,14 +1690,10 @@ impl eframe::App for DesktopApp {
                 self.draw_taskbar(ui, ctx, screen);
             });
 
-        // The integrated terminal floats above the desktop. Do not steal
-        // keyboard focus while the Start menu or Wi-Fi panel is open.
-        let terminal_focus = !self.launcher_open && !self.network_open;
-        self.terminal.draw(ctx, ctx.screen_rect(), terminal_focus);
-
         // Start menu, Wi-Fi panel and context menu float above everything else.
         self.draw_start_menu(ctx, ctx.screen_rect());
         self.draw_network_panel(ctx, ctx.screen_rect());
+        self.draw_quick_panel(ctx, ctx.screen_rect());
         self.draw_context_menu(ctx, ctx.screen_rect());
 
         // Toast notification (e.g. Wi-Fi connected).
@@ -1450,9 +1717,6 @@ impl eframe::App for DesktopApp {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.terminal.shutdown();
-    }
 }
 
 fn paint_app_icon(ui: &egui::Ui, rect: Rect, icon: IconKind) {

@@ -3,6 +3,12 @@
 //!
 //! Every scan parses `nmcli`'s escaped terse output correctly, so SSIDs with
 //! spaces or colons work. Commands run on background threads.
+//!
+//! Scanning has two modes:
+//!   * periodic refresh (`force_rescan = false`): read NetworkManager's cached
+//!     list. This is fast and never blocks on a new radio scan.
+//!   * explicit refresh (`force_rescan = true`): ask NetworkManager to rescan
+//!     first. The UI throttles this so it does not spam the radio.
 
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver};
@@ -27,14 +33,15 @@ pub struct NetworkSnapshot {
     pub connected_device: Option<String>,
     pub connected_wired: Option<String>,
     pub has_wifi: bool,
+    pub wifi_device: Option<String>,
     pub wifi_enabled: bool,
     pub networks: Vec<WifiNetwork>,
     pub error: Option<String>,
 }
 
-fn run_nmcli(args: &[&str]) -> Result<String, String> {
+fn run_nmcli_timeout(timeout_secs: u64, args: &[&str]) -> Result<String, String> {
     let output = Command::new("timeout")
-        .arg("12")
+        .arg(timeout_secs.to_string())
         .arg("nmcli")
         .args(args)
         .env("LC_ALL", "C")
@@ -51,6 +58,10 @@ fn run_nmcli(args: &[&str]) -> Result<String, String> {
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn run_nmcli(args: &[&str]) -> Result<String, String> {
+    run_nmcli_timeout(12, args)
 }
 
 /// Split nmcli terse output on unescaped ':' and unescape `\:` and `\\`.
@@ -77,6 +88,16 @@ fn split_terse(line: &str) -> Vec<String> {
 
 /// Read the active connections, wired state, Wi-Fi radio and nearby networks.
 pub fn scan() -> NetworkSnapshot {
+    scan_with(false)
+}
+
+/// Scan with an explicit NetworkManager rescan first. Use this for the Refresh
+/// button, not for the periodic poll.
+pub fn scan_fresh() -> NetworkSnapshot {
+    scan_with(true)
+}
+
+fn scan_with(force_rescan: bool) -> NetworkSnapshot {
     let mut snapshot = NetworkSnapshot {
         wifi_enabled: true,
         ..Default::default()
@@ -105,10 +126,15 @@ pub fn scan() -> NetworkSnapshot {
         let connection = f.get(3).map(String::as_str).unwrap_or("");
         if kind == "wifi" {
             snapshot.has_wifi = true;
+            if snapshot.wifi_device.is_none() {
+                snapshot.wifi_device = Some(device.to_string());
+            }
         }
         if state == "connected" && !connection.is_empty() && connection != "--" {
             if kind == "wifi" {
                 snapshot.connected_device = Some(device.to_string());
+                // Keep the profile name as a fallback. The active scan below
+                // replaces it with the real SSID (profile names can differ).
                 snapshot.connected_ssid = Some(connection.to_string());
             } else if kind == "ethernet" {
                 snapshot.connected_wired = Some(connection.to_string());
@@ -124,23 +150,39 @@ pub fn scan() -> NetworkSnapshot {
         // Still try to list networks below: nmcli may report a wifi device as
         // "unmanaged" in rare live-session states.
         snapshot.has_wifi = run_nmcli(&["-t", "-f", "DEVICE,TYPE", "device", "status"])
-            .map(|t| t.lines().any(|l| split_terse(l).get(1).map(|s| s == "wifi").unwrap_or(false)))
+            .map(|t| {
+                t.lines()
+                    .any(|l| split_terse(l).get(1).map(|s| s == "wifi").unwrap_or(false))
+            })
             .unwrap_or(false);
     }
 
-    if snapshot.wifi_enabled {
-        let list = run_nmcli(&[
+    if snapshot.wifi_enabled && snapshot.has_wifi {
+        let mut args = vec![
             "-t",
             "-f",
             "ACTIVE,SSID,SIGNAL,SECURITY",
             "device",
             "wifi",
             "list",
-            "--rescan",
-            "yes",
-        ])
-        .or_else(|_| {
-            run_nmcli(&["-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"])
+        ];
+        if force_rescan {
+            args.extend(["--rescan", "yes"]);
+        } else {
+            args.extend(["--rescan", "no"]);
+        }
+        // A fresh radio scan can take 10-20 s on weak hardware. The cached
+        // list is much faster and is used for the periodic UI refresh.
+        let timeout = if force_rescan { 25 } else { 10 };
+        let list = run_nmcli_timeout(timeout, &args).or_else(|_| {
+            run_nmcli(&[
+                "-t",
+                "-f",
+                "ACTIVE,SSID,SIGNAL,SECURITY",
+                "device",
+                "wifi",
+                "list",
+            ])
         });
         if let Ok(text) = list {
             let mut networks: Vec<WifiNetwork> = Vec::new();
@@ -182,10 +224,15 @@ pub fn scan() -> NetworkSnapshot {
     snapshot
 }
 
-pub fn spawn_scan() -> Receiver<NetworkSnapshot> {
+pub fn spawn_scan(force_rescan: bool) -> Receiver<NetworkSnapshot> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(scan());
+        let snapshot = if force_rescan {
+            scan_fresh()
+        } else {
+            scan()
+        };
+        let _ = tx.send(snapshot);
     });
     rx
 }
@@ -195,20 +242,39 @@ pub fn enable_wifi() -> Result<String, String> {
     let _ = Command::new("nmcli")
         .args(["radio", "wifi", "on"])
         .output();
-    let out = Command::new("timeout")
-        .args(["15", "nmcli", "device", "wifi", "rescan"])
-        .output()
-        .map_err(|e| format!("cannot run nmcli: {e}"))?;
-    if out.status.success() {
-        Ok("Wi-Fi enabled".to_string())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    // Give NetworkManager a moment to bring the radio up before rescanning.
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    let rescan = Command::new("timeout")
+        .args(["20", "nmcli", "device", "wifi", "rescan"])
+        .env("LC_ALL", "C")
+        .output();
+    let radio_on = run_nmcli(&["radio", "wifi"])
+        .map(|s| s.trim() == "enabled")
+        .unwrap_or(false);
+    match rescan {
+        Ok(out) if out.status.success() => Ok("Wi-Fi enabled".to_string()),
+        Ok(_out) if radio_on => Ok("Wi-Fi enabled (scan still running)".to_string()),
+        Ok(out) => {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(if err.is_empty() {
+                "Could not enable Wi-Fi".to_string()
+            } else {
+                err
+            })
+        }
+        Err(e) => {
+            if radio_on {
+                Ok("Wi-Fi enabled".to_string())
+            } else {
+                Err(format!("cannot run nmcli: {e}"))
+            }
+        }
     }
 }
 
 pub fn connect(ssid: &str, password: Option<&str>) -> Result<String, String> {
     let mut cmd = Command::new("timeout");
-    cmd.arg("50")
+    cmd.arg("60")
         .arg("nmcli")
         .args(["device", "wifi", "connect", ssid]);
     if let Some(pw) = password {
@@ -225,13 +291,14 @@ pub fn connect(ssid: &str, password: Option<&str>) -> Result<String, String> {
     } else {
         let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
         let out = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        Err(if !err.is_empty() {
+        let msg = if !err.is_empty() {
             err
         } else if !out.is_empty() {
             out
         } else {
             "Connection failed".to_string()
-        })
+        };
+        Err(msg.replace("Error: ", ""))
     }
 }
 

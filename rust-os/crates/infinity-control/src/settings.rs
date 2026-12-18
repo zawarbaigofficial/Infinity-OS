@@ -153,6 +153,8 @@ struct SettingsApp {
     language: String,
     layout: String,
     cursor_size: u32,
+    ui_scale: u32,
+    pending_scale: Option<f32>,
     natural_scroll: bool,
     tap_click: bool,
     hostname: String,
@@ -192,6 +194,11 @@ impl SettingsApp {
             cursor_size: config_value(&config, "cursor_size", "24")
                 .parse()
                 .unwrap_or(24),
+            ui_scale: config_value(&config, "ui_scale", "100")
+                .parse::<u32>()
+                .unwrap_or(100)
+                .clamp(75, 200),
+            pending_scale: None,
             natural_scroll: config_value(&config, "natural_scroll", "false") == "true",
             tap_click: config_value(&config, "tap_click", "true") == "true",
             hostname: if hostname.is_empty() {
@@ -231,6 +238,7 @@ impl SettingsApp {
         cfg.insert("language".into(), self.language.clone());
         cfg.insert("keyboard_layout".into(), self.layout.clone());
         cfg.insert("cursor_size".into(), self.cursor_size.to_string());
+        cfg.insert("ui_scale".into(), self.ui_scale.to_string());
         cfg.insert("natural_scroll".into(), self.natural_scroll.to_string());
         cfg.insert("tap_click".into(), self.tap_click.to_string());
         cfg.insert("camera".into(), self.camera.to_string());
@@ -605,11 +613,13 @@ impl SettingsApp {
                 if primary_button(ui, "Turn Wi-Fi on", !self.busy) {
                     self.start_job("Enabling Wi-Fi...", || {
                         let out = cmd_output("rfkill", &["unblock", "wifi"]);
-                        format!(
-                            "{out}\n{}\n{}",
-                            cmd_output("nmcli", &["radio", "wifi", "on"]),
-                            cmd_output("nmcli", &["device", "wifi", "rescan"])
-                        )
+                        let radio = cmd_output("nmcli", &["radio", "wifi", "on"]);
+                        std::thread::sleep(Duration::from_millis(1200));
+                        let scan = cmd_output(
+                            "timeout",
+                            &["20", "nmcli", "device", "wifi", "rescan"],
+                        );
+                        format!("{out}\n{radio}\n{scan}")
                     });
                 }
                 if button(ui, "Turn off") {
@@ -620,12 +630,22 @@ impl SettingsApp {
                 if button(ui, "Refresh") {
                     self.refresh_network();
                 }
+                if button(ui, "Save Wi-Fi report") {
+                    self.start_job("Collecting Wi-Fi diagnostics...", || {
+                        cmd_output("infinity-wifi-report", &["/home/live/wifi-report.txt"])
+                    });
+                }
             });
             ui.add_space(6.0);
             ui.label(
                 RichText::new("Use the Wi-Fi button in the taskbar to scan and connect to a network. Wired Ethernet connects automatically.")
                     .color(TEXT_DIM)
                     .size(12.0),
+            );
+            ui.label(
+                RichText::new("If Wi-Fi fails, Save Wi-Fi report writes driver, firmware, rfkill and NetworkManager logs to /home/live/wifi-report.txt.")
+                    .color(TEXT_DIM)
+                    .size(11.5),
             );
         });
         card(ui, "NetworkManager state", |ui| {
@@ -805,6 +825,27 @@ impl SettingsApp {
             });
             ui.checkbox(&mut self.natural_scroll, "Natural scrolling (touchpad)");
             ui.checkbox(&mut self.tap_click, "Tap to click");
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(6.0);
+            ui.label(RichText::new("Display scaling").strong());
+            ui.label(
+                RichText::new("Scales the Infinity desktop, Settings and Store for high-DPI screens.")
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::Slider::new(&mut self.ui_scale, 75..=200)
+                        .step_by(5.0)
+                        .suffix("%"),
+                );
+                if primary_button(ui, "Apply display scaling", true) {
+                    self.save_config();
+                    self.pending_scale = Some(self.ui_scale as f32 / 100.0);
+                    self.status = format!("Display scaling set to {}%", self.ui_scale);
+                }
+            });
             ui.add_space(8.0);
             if primary_button(ui, "Apply pointer settings", true) {
                 self.apply_keyboard();
@@ -973,6 +1014,9 @@ fn update_libinput(rc: &str, natural: bool, tap: bool) -> String {
 impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_job();
+        if let Some(scale) = self.pending_scale.take() {
+            ctx.set_zoom_factor(scale.clamp(0.75, 2.0));
+        }
         ctx.request_repaint_after(Duration::from_millis(250));
 
         egui::SidePanel::left("settings-sidebar")

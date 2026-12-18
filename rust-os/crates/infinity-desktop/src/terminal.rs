@@ -33,6 +33,10 @@ pub struct InfinityTerminal {
     open: bool,
     minimized: bool,
     maximized: bool,
+    /// True when the terminal is its own Wayland window (labwc draws the
+    /// titlebar and handles snap/maximize/Alt+Tab). False for the old embedded
+    /// floating-window mode used inside the desktop shell.
+    native: bool,
     settings_open: bool,
     rect: Rect,
     tabs: Vec<Tab>,
@@ -49,6 +53,7 @@ impl InfinityTerminal {
             open: false,
             minimized: false,
             maximized: false,
+            native: false,
             settings_open: false,
             rect: Rect::from_min_size(Pos2::new(210.0, 96.0), Vec2::new(960.0, 600.0)),
             tabs: Vec::new(),
@@ -57,6 +62,14 @@ impl InfinityTerminal {
             tx,
             rx,
         }
+    }
+
+    /// Create a terminal that fills its own compositor-managed window.
+    pub fn new_native() -> Self {
+        let mut term = Self::new();
+        term.native = true;
+        term.maximized = true;
+        term
     }
 
     pub fn is_open(&self) -> bool {
@@ -198,12 +211,23 @@ impl InfinityTerminal {
         }
         self.pending_cleanup();
 
-        let work = Rect::from_min_max(
-            Pos2::new(10.0, 10.0),
-            Pos2::new(screen.right() - 10.0, screen.bottom() - 66.0),
-        );
-        let normal = clamp_rect(self.rect, work);
-        let shown = if self.maximized { work } else { normal };
+        let native = self.native;
+        let work = if native {
+            screen
+        } else {
+            Rect::from_min_max(
+                Pos2::new(10.0, 10.0),
+                Pos2::new(screen.right() - 10.0, screen.bottom() - 66.0),
+            )
+        };
+        let normal = if native { screen } else { clamp_rect(self.rect, work) };
+        let shown = if native {
+            screen
+        } else if self.maximized {
+            work
+        } else {
+            normal
+        };
 
         let mut new_tab = false;
         let mut close_tab: Option<usize> = None;
@@ -226,12 +250,16 @@ impl InfinityTerminal {
             .order(egui::Order::Foreground)
             .fixed_pos(shown.min)
             .show(ctx, |ui| {
-                egui::Frame::none()
-                    .fill(theme::SURFACE)
-                    .rounding(Rounding::same(10.0))
-                    .stroke(Stroke::new(1.0, theme::BORDER))
-                    .shadow(theme::window_shadow())
-                    .show(ui, |ui| {
+                let frame = egui::Frame::none().fill(theme::SURFACE);
+                let frame = if native {
+                    frame
+                } else {
+                    frame
+                        .rounding(Rounding::same(10.0))
+                        .stroke(Stroke::new(1.0, theme::BORDER))
+                        .shadow(theme::window_shadow())
+                };
+                frame.show(ui, |ui| {
                         let width = shown.width();
                         let height = shown.height();
 
@@ -239,11 +267,15 @@ impl InfinityTerminal {
                         let (header_rect, header_resp) =
                             ui.allocate_exact_size(Vec2::new(width, HEADER_H), egui::Sense::click_and_drag());
                         let header_painter = ui.painter().clone();
-                        let top_round = Rounding {
-                            nw: 10.0,
-                            ne: 10.0,
-                            sw: 0.0,
-                            se: 0.0,
+                        let top_round = if native {
+                            Rounding::ZERO
+                        } else {
+                            Rounding {
+                                nw: 10.0,
+                                ne: 10.0,
+                                sw: 0.0,
+                                se: 0.0,
+                            }
                         };
                         header_painter.rect_filled(header_rect, top_round, theme::SURFACE);
                         header_painter.hline(
@@ -252,10 +284,10 @@ impl InfinityTerminal {
                             Stroke::new(1.0, theme::BORDER),
                         );
 
-                        if header_resp.dragged() && !maximized {
+                        if !native && header_resp.dragged() && !maximized {
                             drag_delta = ctx.input(|i| i.pointer.delta());
                         }
-                        if header_resp.double_clicked() {
+                        if !native && header_resp.double_clicked() {
                             maximize_clicked = true;
                         }
 
@@ -268,104 +300,110 @@ impl InfinityTerminal {
                             .rounding(6.0)
                             .paint_at(ui, icon_rect);
 
-                        // Window control buttons on the right.
-                        let control_w = 44.0;
-                        let close_rect = Rect::from_min_size(
-                            Pos2::new(header_rect.right() - control_w, header_rect.top()),
-                            Vec2::new(control_w, HEADER_H),
-                        );
-                        let max_rect = close_rect.translate(Vec2::new(-control_w, 0.0));
-                        let min_rect = max_rect.translate(Vec2::new(-control_w, 0.0));
+                        // In native mode labwc draws the titlebar buttons.
+                        let tabs_right = if native {
+                            header_rect.right() - 8.0
+                        } else {
+                            // Window control buttons on the right.
+                            let control_w = 44.0;
+                            let close_rect = Rect::from_min_size(
+                                Pos2::new(header_rect.right() - control_w, header_rect.top()),
+                                Vec2::new(control_w, HEADER_H),
+                            );
+                            let max_rect = close_rect.translate(Vec2::new(-control_w, 0.0));
+                            let min_rect = max_rect.translate(Vec2::new(-control_w, 0.0));
 
-                        let min_resp = ui.interact(
-                            min_rect,
-                            egui::Id::new("term-min-btn"),
-                            egui::Sense::click(),
-                        );
-                        let max_resp = ui.interact(
-                            max_rect,
-                            egui::Id::new("term-max-btn"),
-                            egui::Sense::click(),
-                        );
-                        let close_resp = ui.interact(
-                            close_rect,
-                            egui::Id::new("term-close-btn"),
-                            egui::Sense::click(),
-                        );
-                        if min_resp.hovered() {
-                            header_painter.rect_filled(min_rect, Rounding::ZERO, theme::HOVER);
-                        }
-                        if max_resp.hovered() {
-                            header_painter.rect_filled(max_rect, Rounding::ZERO, theme::HOVER);
-                        }
-                        if close_resp.hovered() {
-                            header_painter.rect_filled(
+                            let min_resp = ui.interact(
+                                min_rect,
+                                egui::Id::new("term-min-btn"),
+                                egui::Sense::click(),
+                            );
+                            let max_resp = ui.interact(
+                                max_rect,
+                                egui::Id::new("term-max-btn"),
+                                egui::Sense::click(),
+                            );
+                            let close_resp = ui.interact(
                                 close_rect,
-                                Rounding {
-                                    nw: 0.0,
-                                    ne: 10.0,
-                                    sw: 0.0,
-                                    se: 0.0,
-                                },
-                                Color32::from_rgb(0xC4, 0x2B, 0x1C),
+                                egui::Id::new("term-close-btn"),
+                                egui::Sense::click(),
                             );
-                        }
-                        // Minimize glyph.
-                        let mc = min_rect.center();
-                        header_painter.hline(
-                            mc.x - 5.0..=mc.x + 5.0,
-                            mc.y + 0.5,
-                            Stroke::new(1.4, theme::TEXT),
-                        );
-                        // Maximize / restore glyph.
-                        let xc = max_rect.center();
-                        if maximized {
-                            header_painter.rect_stroke(
-                                Rect::from_center_size(xc + Vec2::new(-1.5, 1.5), Vec2::new(9.0, 9.0)),
-                                Rounding::same(1.5),
-                                Stroke::new(1.3, theme::TEXT),
+                            if min_resp.hovered() {
+                                header_painter.rect_filled(min_rect, Rounding::ZERO, theme::HOVER);
+                            }
+                            if max_resp.hovered() {
+                                header_painter.rect_filled(max_rect, Rounding::ZERO, theme::HOVER);
+                            }
+                            if close_resp.hovered() {
+                                header_painter.rect_filled(
+                                    close_rect,
+                                    Rounding {
+                                        nw: 0.0,
+                                        ne: 10.0,
+                                        sw: 0.0,
+                                        se: 0.0,
+                                    },
+                                    Color32::from_rgb(0xC4, 0x2B, 0x1C),
+                                );
+                            }
+                            // Minimize glyph.
+                            let mc = min_rect.center();
+                            header_painter.hline(
+                                mc.x - 5.0..=mc.x + 5.0,
+                                mc.y + 0.5,
+                                Stroke::new(1.4, theme::TEXT),
                             );
-                            header_painter.rect_stroke(
-                                Rect::from_center_size(xc + Vec2::new(1.5, -1.5), Vec2::new(9.0, 9.0)),
-                                Rounding::same(1.5),
-                                Stroke::new(1.3, theme::TEXT),
+                            // Maximize / restore glyph.
+                            let xc = max_rect.center();
+                            if maximized {
+                                header_painter.rect_stroke(
+                                    Rect::from_center_size(xc + Vec2::new(-1.5, 1.5), Vec2::new(9.0, 9.0)),
+                                    Rounding::same(1.5),
+                                    Stroke::new(1.3, theme::TEXT),
+                                );
+                                header_painter.rect_stroke(
+                                    Rect::from_center_size(xc + Vec2::new(1.5, -1.5), Vec2::new(9.0, 9.0)),
+                                    Rounding::same(1.5),
+                                    Stroke::new(1.3, theme::TEXT),
+                                );
+                            } else {
+                                header_painter.rect_stroke(
+                                    Rect::from_center_size(xc, Vec2::new(10.0, 10.0)),
+                                    Rounding::same(1.5),
+                                    Stroke::new(1.3, theme::TEXT),
+                                );
+                            }
+                            // Close glyph.
+                            let cc = close_rect.center();
+                            let close_color = if close_resp.hovered() {
+                                Color32::WHITE
+                            } else {
+                                theme::TEXT
+                            };
+                            header_painter.line_segment(
+                                [cc + Vec2::new(-5.0, -5.0), cc + Vec2::new(5.0, 5.0)],
+                                Stroke::new(1.4, close_color),
                             );
-                        } else {
-                            header_painter.rect_stroke(
-                                Rect::from_center_size(xc, Vec2::new(10.0, 10.0)),
-                                Rounding::same(1.5),
-                                Stroke::new(1.3, theme::TEXT),
+                            header_painter.line_segment(
+                                [cc + Vec2::new(5.0, -5.0), cc + Vec2::new(-5.0, 5.0)],
+                                Stroke::new(1.4, close_color),
                             );
-                        }
-                        // Close glyph.
-                        let cc = close_rect.center();
-                        let close_color = if close_resp.hovered() {
-                            Color32::WHITE
-                        } else {
-                            theme::TEXT
-                        };
-                        header_painter.line_segment(
-                            [cc + Vec2::new(-5.0, -5.0), cc + Vec2::new(5.0, 5.0)],
-                            Stroke::new(1.4, close_color),
-                        );
-                        header_painter.line_segment(
-                            [cc + Vec2::new(5.0, -5.0), cc + Vec2::new(-5.0, 5.0)],
-                            Stroke::new(1.4, close_color),
-                        );
 
-                        if min_resp.clicked() {
-                            minimize_clicked = true;
-                        }
-                        if max_resp.clicked() {
-                            maximize_clicked = true;
-                        }
-                        if close_resp.clicked() {
-                            close_clicked = true;
-                        }
+                            if min_resp.clicked() {
+                                minimize_clicked = true;
+                            }
+                            if max_resp.clicked() {
+                                maximize_clicked = true;
+                            }
+                            if close_resp.clicked() {
+                                close_clicked = true;
+                            }
+
+                            min_rect.left() - 8.0
+                        };
 
                         // Pill tabs.
                         let tabs_left = header_rect.left() + 44.0;
-                        let tabs_right = min_rect.left() - 8.0;
                         let plus_size = 28.0;
                         let available = (tabs_right - tabs_left - plus_size - 6.0).max(0.0);
                         let tab_count = tabs.len().max(1) as f32;
@@ -470,7 +508,7 @@ impl InfinityTerminal {
                         }
 
                         // "+" new-tab button.
-                        let plus_x = (tab_x + 2.0).min(min_rect.left() - plus_size - 6.0);
+                        let plus_x = (tab_x + 2.0).min(tabs_right - plus_size - 6.0);
                         let plus_rect = Rect::from_min_size(
                             Pos2::new(plus_x, tab_top),
                             Vec2::splat(plus_size),
@@ -809,6 +847,9 @@ impl InfinityTerminal {
         if restore_from_max {
             // Keep the restored window inside the work area.
             self.rect = clamp_rect(self.rect, work);
+        }
+        if native && self.tabs.is_empty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
 
