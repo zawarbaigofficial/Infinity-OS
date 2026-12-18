@@ -32,10 +32,10 @@ Rules:
   `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`.
 - **Desktop:** labwc (Wayland) with XWayland, `infinity-desktop` in egui/eframe
   0.29, Limine hybrid UEFI + BIOS boot, pinned mainline kernel `7.3.9`.
-- **Last passing workflow:** run 42 (`faf37b1`), QEMU boot test passed.
-  Artifacts: `infinity-os-live-iso` and `infinity-os-live-iso-main-42`
-  (about 1 GB each).
-  URL: https://github.com/zawarbaigofficial/Infinity-OS/actions/runs/50084410777
+- **Last passing workflow:** run 43 (`e19dc6e`), QEMU boot test passed.
+  Artifacts: `infinity-os-live-iso` and `infinity-os-live-iso-main-43`
+  (about 1.22 GB each).
+  URL: https://github.com/zawarbaigofficial/Infinity-OS/actions/runs/50264781809
 - **Desktop apps:** Infinity Desktop, Infinity Terminal, Infinity Settings,
   Infinity Store, Infinity Task Manager, Infinity File Manager, Brave Browser,
   Screenshot (`grim`), NetworkManager.
@@ -57,6 +57,9 @@ Rules:
     configured, not visually verified.
   - Wayland session and XWayland for Wine: done. Waydroid is not preinstalled
     because it needs a binder-enabled kernel.
+  - Real terminal window (`infinity-terminal`), four workspaces, quick settings
+    panel, Wi-Fi report command and UI scaling: added in `e19dc6e`; compiled and
+    live ISO boots in QEMU, but UI not visually reviewed yet.
 
 ## Known issues and unverified items
 
@@ -83,7 +86,7 @@ Rules:
 
 ### 2026-12-18 — Wi-Fi reliability, real terminal window, quick settings, workspaces
 - **Agent:** Codebuff / Buffy
-- **Commit:** pending
+- **Commit:** `e19dc6e`
 - **Changed:**
   - **Wi-Fi build/rootfs:** rootfs installs `iw`, `pciutils` and `usbutils` for
     diagnostics. `install_firmware` now copies a broader wireless firmware list
@@ -126,12 +129,14 @@ Rules:
   `rust-os/crates/infinity-control/src/settings.rs`, `README.md`
 - **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
   passed; `sh -n` on session and Wi-Fi report scripts passed; `bash -n
-  build-live-iso.sh` passed; `rc.xml` XML parse passed.
-- **Not checked:** GUI not viewed; no real Wi-Fi hardware test; ISO/QEMU build
-  result pending after push.
-- **Next:** Run the ISO workflow, boot on a laptop, run `infinity-wifi-report`
-  if Wi-Fi fails, and verify terminal snapping, Alt+Tab, workspaces and quick
-  settings visually.
+  build-live-iso.sh` passed; `rc.xml` XML parse passed. Workflow run 43 built
+  the ISO (including new firmware copy and terminal binary) and passed the
+  QEMU boot test. Artifacts `infinity-os-live-iso` and
+  `infinity-os-live-iso-main-43` (about 1.22 GB each).
+- **Not checked:** GUI not viewed; no real Wi-Fi hardware test; quick settings,
+  workspaces, terminal snapping/Alt+Tab and Wi-Fi report not run on hardware.
+- **Next:** Boot run 43 on a laptop, run `infinity-wifi-report` if Wi-Fi fails,
+  and verify terminal snapping, Alt+Tab, workspaces and quick settings visually.
 
 ### 2026-12-18 — Add AGENTS.md and WORKING.md for multi-agent work
 - **Agent:** Codebuff / Buffy
