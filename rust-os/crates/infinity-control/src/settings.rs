@@ -1,6 +1,6 @@
 //! Infinity Settings — native Rust settings app for Infinity OS.
 //!
-//! Real system integration: wallpaper and accent, Ubuntu APT sources and
+//! Real system integration: themes/icons/cursors, wallpaper and accent, Ubuntu APT sources and
 //! updates, NetworkManager Wi-Fi, firewall (ufw), timezone and time sync,
 //! keyboard layout, mouse/touchpad, hostname, account password, devices.
 #![allow(float_literal_f32_fallback)]
@@ -103,6 +103,47 @@ const ACCENTS: &[(&str, &str, Color32)] = &[
     ("pink", "Pink", Color32::from_rgb(0xF4, 0x72, 0xB6)),
 ];
 
+const GTK_THEMES: &[(&str, &str)] = &[
+    ("ZorinBlue-Dark", "Zorin Blue Dark (default)"),
+    ("ZorinBlue-Light", "Zorin Blue Light"),
+    ("ZorinGrey-Dark", "Zorin Grey Dark"),
+    ("ZorinGrey-Light", "Zorin Grey Light"),
+    ("ZorinPurple-Dark", "Zorin Purple Dark"),
+    ("ZorinPurple-Light", "Zorin Purple Light"),
+    ("ZorinGreen-Dark", "Zorin Green Dark"),
+    ("ZorinOrange-Dark", "Zorin Orange Dark"),
+    ("ZorinRed-Dark", "Zorin Red Dark"),
+    ("Adwaita", "Adwaita"),
+];
+
+const ICON_THEMES: &[&str] = &[
+    "Zorin",
+    "ZorinBlue-Dark",
+    "ZorinBlue-Light",
+    "ZorinGrey-Dark",
+    "ZorinGrey-Light",
+    "ZorinPurple-Dark",
+    "ZorinGreen-Dark",
+    "ZorinOrange-Dark",
+    "ZorinRed-Dark",
+    "Adwaita",
+];
+
+const CURSOR_THEMES: &[&str] = &["Adwaita", "Zorin", "ZorinBlue-Dark", "ZorinGrey-Dark"];
+
+const TASKBAR_LAYOUTS: &[(&str, &str)] = &[("center", "Centered (Windows 11)"), ("left", "Left aligned")];
+
+fn accent_hex(id: &str) -> &'static str {
+    match id {
+        "blue" => "#3B82F6",
+        "purple" => "#A77BFF",
+        "green" => "#4ADE80",
+        "orange" => "#FB923C",
+        "pink" => "#F472B6",
+        _ => "#63E2FF",
+    }
+}
+
 const TIMEZONES: &[&str] = &[
     "Etc/UTC",
     "Asia/Dhaka",
@@ -149,6 +190,12 @@ struct SettingsApp {
     config: BTreeMap<String, String>,
     wallpaper: String,
     accent: String,
+    gtk_theme: String,
+    icon_theme: String,
+    cursor_theme: String,
+    theme_mode: String,
+    taskbar_align: String,
+    sidebar_compact: bool,
     timezone: String,
     language: String,
     layout: String,
@@ -188,6 +235,12 @@ impl SettingsApp {
         let mut app = Self {
             section: Section::System,
             accent: config_value(&config, "accent", "cyan"),
+            gtk_theme: config_value(&config, "gtk_theme", "ZorinBlue-Dark"),
+            icon_theme: config_value(&config, "icon_theme", "Zorin"),
+            cursor_theme: config_value(&config, "cursor_theme", "Adwaita"),
+            theme_mode: config_value(&config, "theme_mode", "dark"),
+            taskbar_align: config_value(&config, "taskbar_align", "center"),
+            sidebar_compact: config_value(&config, "settings_sidebar_compact", "false") == "true",
             timezone: config_value(&config, "timezone", "Etc/UTC"),
             language: config_value(&config, "language", "en_US.UTF-8"),
             layout: config_value(&config, "keyboard_layout", "us"),
@@ -234,6 +287,15 @@ impl SettingsApp {
         let mut cfg = self.config.clone();
         cfg.insert("wallpaper".into(), self.wallpaper.clone());
         cfg.insert("accent".into(), self.accent.clone());
+        cfg.insert("gtk_theme".into(), self.gtk_theme.clone());
+        cfg.insert("icon_theme".into(), self.icon_theme.clone());
+        cfg.insert("cursor_theme".into(), self.cursor_theme.clone());
+        cfg.insert("theme_mode".into(), self.theme_mode.clone());
+        cfg.insert("taskbar_align".into(), self.taskbar_align.clone());
+        cfg.insert(
+            "settings_sidebar_compact".into(),
+            self.sidebar_compact.to_string(),
+        );
         cfg.insert("timezone".into(), self.timezone.clone());
         cfg.insert("language".into(), self.language.clone());
         cfg.insert("keyboard_layout".into(), self.layout.clone());
@@ -297,6 +359,70 @@ impl SettingsApp {
             "{count} applications installed.\n\n{}\n\nDefault browser: Brave Browser\nUbuntu package base: {}",
             preview.join("\n"),
             os_pretty_name()
+        );
+    }
+
+    /// Push the selected GTK theme, icon pack, cursor, colour mode, accent and
+    /// window theme to every layer at once: GTK 3/4 apps, GVfs settings,
+    /// labwc window decorations/menus and the Infinity shell (through
+    /// settings.conf). No restart or manual reload is needed.
+    fn apply_theme_system(&mut self) {
+        let accent = accent_hex(&self.accent);
+        let light = self.theme_mode == "light";
+        let dark_flag = if light { "0" } else { "1" };
+        let gtk_ini = format!(
+            "[Settings]\ngtk-theme-name={}\ngtk-icon-theme-name={}\ngtk-cursor-theme-name={}\ngtk-cursor-theme-size={}\ngtk-application-prefer-dark-theme={}\ngtk-font-name=DejaVu Sans 10\n",
+            self.gtk_theme, self.icon_theme, self.cursor_theme, self.cursor_size, dark_flag
+        );
+        for de in ["gtk-3.0", "gtk-4.0"] {
+            let _ = write_file(
+                &format!("{}/.config/{de}/settings.ini", home_dir().display()),
+                &gtk_ini,
+            );
+        }
+        let env_path = format!("{}/.config/labwc/environment", home_dir().display());
+        let _ = write_file(
+            &env_path,
+            &format!(
+                "XKB_DEFAULT_LAYOUT={}\nXCURSOR_SIZE={}\nXCURSOR_THEME={}\n",
+                self.layout, self.cursor_size, self.cursor_theme
+            ),
+        );
+        // Window decorations, menus and window switcher follow the accent and
+        // dark/light mode. labwc reads themerc-override before the system theme.
+        let (title_bg, inactive_bg, text, dim, hover, border) = if light {
+            ("#F7F8FC", "#E7EAF2", "#1B2230", "#5A6578", "#DCE3F0", "#C5CEDD")
+        } else {
+            ("#181B24", "#11141C", "#E6ECF5", "#8A94A8", "#2A3044", "#242A3A")
+        };
+        let themerc = format!(
+            "border.width: 1\nwindow.active.border.color: {accent}\nwindow.inactive.border.color: {border}\nwindow.active.indicator.toggled-keybind.color: {accent}\nwindow.*.title.bg: Solid\nwindow.active.title.bg.color: {title_bg}\nwindow.inactive.title.bg.color: {inactive_bg}\nwindow.active.label.text.color: {text}\nwindow.inactive.label.text.color: {dim}\nwindow.label.text.justify: center\nwindow.button.width: 28\nwindow.button.height: 28\nwindow.button.spacing: 2\nwindow.button.hover.bg.color: {hover}\nwindow.button.hover.bg.corner-radius: 6\nwindow.active.button.unpressed.image.color: {text}\nwindow.inactive.button.unpressed.image.color: {dim}\nmenu.border.width: 1\nmenu.border.color: {border}\nmenu.items.bg.color: {title_bg}\nmenu.items.text.color: {text}\nmenu.items.active.bg.color: {hover}\nmenu.items.active.text.color: {text}\nmenu.title.bg.color: {title_bg}\nmenu.title.text.color: {text}\nmenu.separator.color: {border}\nosd.bg.color: {title_bg}\nosd.border.color: {accent}\nosd.border.width: 1\nosd.label.text.color: {text}\nosd.window-switcher.style-classic.width: 520\nosd.window-switcher.style-classic.item.active.bg.color: {hover}\nosd.window-switcher.style-classic.item.active.border.color: {accent}\nsnapping.overlay.region.border.width: 2\nsnapping.overlay.edge.border.width: 2\nsnapping.overlay.region.border.color: {accent}\nsnapping.overlay.edge.border.color: {accent}\nsnapping.overlay.region.bg.color: {accent}33\nsnapping.overlay.edge.bg.color: {accent}33\n"
+        );
+        let cfg_dir = format!("{}/.config/labwc", home_dir().display());
+        let _ = write_file(&format!("{cfg_dir}/themerc-override"), &themerc);
+        let theme_dir = format!(
+            "{}/.local/share/themes/Infinity/labwc",
+            home_dir().display()
+        );
+        let _ = write_file(&format!("{theme_dir}/themerc"), &themerc);
+        // GTK-based apps (GNOME Software, File Manager, Notepad, Brave) read
+        // these live through the XSettings/GVfs settings daemon when present.
+        let gtk_theme = self.gtk_theme.clone();
+        let icon_theme = self.icon_theme.clone();
+        let cursor_theme = self.cursor_theme.clone();
+        let scheme = if light { "default" } else { "prefer-dark" };
+        let size = self.cursor_size.to_string();
+        let _ = Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "if command -v gsettings >/dev/null 2>&1; then                  gsettings set org.gnome.desktop.interface gtk-theme '{gtk_theme}' 2>/dev/null;                  gsettings set org.gnome.desktop.interface icon-theme '{icon_theme}' 2>/dev/null;                  gsettings set org.gnome.desktop.interface cursor-theme '{cursor_theme}' 2>/dev/null;                  gsettings set org.gnome.desktop.interface cursor-size {size} 2>/dev/null;                  gsettings set org.gnome.desktop.interface color-scheme '{scheme}' 2>/dev/null;                  fi"
+            ))
+            .status();
+        let _ = Command::new("labwc").arg("--reconfigure").status();
+        self.save_config();
+        self.status = format!(
+            "Theme '{}', icons '{}', cursor '{}' and {} mode applied to the desktop and apps",
+            self.gtk_theme, self.icon_theme, self.cursor_theme, self.theme_mode
         );
     }
 
@@ -428,19 +554,44 @@ impl SettingsApp {
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         ui.add_space(10.0);
+        let compact = self.sidebar_compact;
         ui.horizontal(|ui| {
             ui.label(RichText::new("⚙").size(24.0).color(ACCENT));
-            ui.label(RichText::new("Settings").size(20.0).strong());
+            if !compact {
+                ui.label(RichText::new("Settings").size(20.0).strong());
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let tip = if compact {
+                    "Expand sidebar"
+                } else {
+                    "Collapse sidebar"
+                };
+                if ui
+                    .add(egui::Button::new(RichText::new(if compact { "»" } else { "«" }).size(15.0)))
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    self.sidebar_compact = !self.sidebar_compact;
+                    let _ = set_config(
+                        "settings_sidebar_compact",
+                        if self.sidebar_compact { "true" } else { "false" },
+                    );
+                }
+            });
         });
         ui.add_space(14.0);
         for section in Section::ALL {
             let selected = self.section == *section;
-            let text = format!("{}   {}", section.glyph(), section.label());
+            let text = if compact {
+                section.glyph().to_string()
+            } else {
+                format!("{}   {}", section.glyph(), section.label())
+            };
             let resp = ui.add_sized(
                 [ui.available_width(), 38.0],
                 egui::Button::new(
                     RichText::new(text)
-                        .size(13.5)
+                        .size(if compact { 17.0 } else { 13.5 })
                         .color(if selected { Color32::WHITE } else { TEXT }),
                 )
                 .fill(if selected {
@@ -450,7 +601,8 @@ impl SettingsApp {
                 })
                 .stroke(Stroke::NONE)
                 .rounding(Rounding::same(7.0)),
-            );
+            )
+            .on_hover_text(section.label());
             if resp.clicked() {
                 self.section = *section;
                 self.status.clear();
@@ -458,11 +610,13 @@ impl SettingsApp {
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
             ui.add_space(8.0);
-            ui.label(
-                RichText::new("Infinity OS · Ubuntu 26.04 LTS base")
-                    .size(10.5)
-                    .color(TEXT_DIM),
-            );
+            if !compact {
+                ui.label(
+                    RichText::new("Infinity OS · Ubuntu 26.04 LTS base")
+                        .size(10.5)
+                        .color(TEXT_DIM),
+                );
+            }
         });
     }
 
@@ -595,14 +749,101 @@ impl SettingsApp {
                     );
                     if resp.clicked() {
                         self.accent = (*id).to_string();
-                        self.save_config();
+                        self.apply_theme_system();
                     }
                 }
             });
         });
+        card(ui, "Themes, icons & cursors", |ui| {
+            ui.label(
+                RichText::new("Themes and icon packs come from the Zorin OS GitHub organization (zorin-desktop-themes and zorin-icon-themes). Free desktop themes may be swapped at run time.")
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Mode");
+                egui::ComboBox::from_id_salt("theme-mode")
+                    .selected_text(if self.theme_mode == "light" { "Light" } else { "Dark" })
+                    .width(130.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.theme_mode, "dark".into(), "Dark");
+                        ui.selectable_value(&mut self.theme_mode, "light".into(), "Light");
+                    });
+                ui.add_space(12.0);
+                ui.label("Taskbar");
+                egui::ComboBox::from_id_salt("taskbar-layout")
+                    .selected_text(
+                        TASKBAR_LAYOUTS
+                            .iter()
+                            .find(|(id, _)| *id == self.taskbar_align)
+                            .map(|(_, name)| *name)
+                            .unwrap_or("Centered (Windows 11)"),
+                    )
+                    .width(190.0)
+                    .show_ui(ui, |ui| {
+                        for (id, name) in TASKBAR_LAYOUTS {
+                            ui.selectable_value(&mut self.taskbar_align, (*id).to_string(), *name);
+                        }
+                    });
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("GTK theme");
+                egui::ComboBox::from_id_salt("gtk-theme")
+                    .selected_text(&self.gtk_theme)
+                    .width(230.0)
+                    .show_ui(ui, |ui| {
+                        for (id, name) in GTK_THEMES {
+                            ui.selectable_value(&mut self.gtk_theme, (*id).to_string(), *name);
+                        }
+                    });
+                ui.add_space(10.0);
+                ui.label("Icon pack");
+                egui::ComboBox::from_id_salt("icon-theme")
+                    .selected_text(&self.icon_theme)
+                    .width(190.0)
+                    .show_ui(ui, |ui| {
+                        for id in ICON_THEMES {
+                            ui.selectable_value(&mut self.icon_theme, (*id).to_string(), *id);
+                        }
+                    });
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Cursor");
+                egui::ComboBox::from_id_salt("cursor-theme")
+                    .selected_text(&self.cursor_theme)
+                    .width(190.0)
+                    .show_ui(ui, |ui| {
+                        for id in CURSOR_THEMES {
+                            ui.selectable_value(&mut self.cursor_theme, (*id).to_string(), *id);
+                        }
+                    });
+                ui.add_space(10.0);
+                if primary_button(ui, "Apply theme system-wide", true) {
+                    self.apply_theme_system();
+                }
+                if button(ui, "Reset Infinity defaults") {
+                    self.gtk_theme = "ZorinBlue-Dark".into();
+                    self.icon_theme = "Zorin".into();
+                    self.cursor_theme = "Adwaita".into();
+                    self.theme_mode = "dark".into();
+                    self.accent = "cyan".into();
+                    self.taskbar_align = "center".into();
+                    self.apply_theme_system();
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Apply writes GTK 3/4 settings, GVfs settings, labwc window decorations and Infinity shell settings, then reloads labwc.")
+                    .size(11.0)
+                    .color(TEXT_DIM),
+            );
+        });
         card(ui, "Desktop icons and taskbar", |ui| {
-            ui.label("The desktop uses a Windows 11 layout: centered taskbar, rounded windows, Start menu, quick settings and desktop context menu.");
-            ui.label("Right-click the desktop for New folder, New document, Open terminal, Select all, Change wallpaper and Take screenshot.");
+            ui.label("The desktop uses a Windows 11 layout: centered or left taskbar, rounded windows, Start menu, quick settings, window buttons and desktop context menu.");
+            ui.label("Drag desktop icons to reorder them. Right-click the desktop for New folder, New document, Open terminal, Select all, Change wallpaper and Take screenshot.");
         });
     }
 
@@ -679,18 +920,23 @@ impl SettingsApp {
     }
 
     fn draw_apps(&mut self, ui: &mut egui::Ui) {
-        section_title(ui, "Apps", "Installed applications and the Infinity Store");
-        card(ui, "Infinity Store", |ui| {
-            ui.label("Install applications from the Ubuntu 26.04 LTS repositories (APT) and update your system.");
+        section_title(ui, "Apps", "Installed applications and the Software center");
+        card(ui, "Software", |ui| {
+            ui.label("Software is Ubuntu's GNOME Software center. It installs .deb packages through PackageKit/APT, Flatpak apps from Flathub and snaps when snapd is available.");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if primary_button(ui, "Open Store", true) {
-                    let _ = Command::new("infinity-store").spawn();
+                if primary_button(ui, "Open Software", true) {
+                    let _ = Command::new("gnome-software").spawn();
+                }
+                if button(ui, "Update package lists") {
+                    self.start_job("Updating Ubuntu package lists...", || apt_command(&["update"]));
                 }
                 if button(ui, "Refresh") {
                     self.refresh_apps();
                 }
             });
+            ui.add_space(6.0);
+            ui.label(RichText::new(format!("Flatpak: {} · Snap: {}", cmd_output("flatpak", &["--version"]).lines().next().unwrap_or("not available"), cmd_output("snap", &["version"]).lines().next().unwrap_or("not available"))).size(11.5).color(TEXT_DIM));
         });
         card(ui, "Installed applications", |ui| {
             monospace(ui, &self.apps_text);
@@ -698,6 +944,7 @@ impl SettingsApp {
         card(ui, "Default apps", |ui| {
             ui.label("Web browser: Brave Browser");
             ui.label("File manager: Infinity Files");
+            ui.label("Text editor: Infinity Notepad (default for text files, auto-updates from GitHub releases)");
             ui.label("Terminal: Infinity Terminal (sudo apt install works inside it)");
         });
     }
@@ -830,7 +1077,7 @@ impl SettingsApp {
             ui.add_space(6.0);
             ui.label(RichText::new("Display scaling").strong());
             ui.label(
-                RichText::new("Scales the Infinity desktop, Settings and Store for high-DPI screens.")
+                RichText::new("Scales the Infinity desktop, Settings and Terminal for high-DPI screens.")
                     .size(11.5)
                     .color(TEXT_DIM),
             );
@@ -957,10 +1204,12 @@ impl SettingsApp {
             ui.label(format!("Kernel: {}", read_trim("/proc/sys/kernel/osrelease")));
             ui.label("Browser: Brave (default)");
             ui.label("Task Manager: Infinity Task Manager");
-            ui.label("Store: Infinity Store (APT)");
+            ui.label("Software: GNOME Software (APT, Flatpak/Flathub, Snap)");
+            ui.label("Text editor: Infinity Notepad (auto-updates from GitHub releases)");
+            ui.label("Themes and icons: Zorin OS (github.com/ZorinOS)");
             ui.label("Package manager: apt / dpkg from the Ubuntu 26.04 LTS archive");
-            ui.label("Windows apps: XWayland is enabled for Wine; install Wine from Infinity Store.");
-            ui.label("Android apps: Waydroid needs a binder-enabled kernel. Install it from the Store on a compatible kernel.");
+            ui.label("Windows apps: XWayland is enabled for Wine; install Wine from Software.");
+            ui.label("Android apps: Waydroid needs a binder-enabled kernel and is not installed by default.");
         });
         card(ui, "Ubuntu repositories", |ui| {
             let sources = fs::read_to_string("/etc/apt/sources.list.d/ubuntu.sources")
@@ -1020,7 +1269,7 @@ impl eframe::App for SettingsApp {
         ctx.request_repaint_after(Duration::from_millis(250));
 
         egui::SidePanel::left("settings-sidebar")
-            .exact_width(236.0)
+            .exact_width(if self.sidebar_compact { 68.0 } else { 236.0 })
             .frame(
                 egui::Frame::none()
                     .fill(SIDEBAR)

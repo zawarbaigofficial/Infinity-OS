@@ -5,13 +5,14 @@ The native parts of Infinity OS. Everything here is Rust and x86_64 Linux.
 | Crate | Purpose |
 | --- | --- |
 | `crates/infinity-desktop` | Native desktop shell (`eframe`/`egui` 0.29): Windows 11 style theme, wallpapers, accent colour, desktop shortcuts, taskbar, Start menu, context menu, Wi-Fi/Ethernet panel, screenshot and the integrated **Infinity Terminal** (tabs, PTY, custom chrome) |
-| `crates/infinity-control` | Native control apps: **Infinity Settings** (`infinity-settings`) and **Infinity Store** (`infinity-store`, APT) |
+| `crates/infinity-control` | Native control app: **Infinity Settings** (`infinity-settings`): themes, network, devices, accounts, updates |
 | `crates/egui_term` | Vendored `egui_term` (MIT) pinned to `egui 0.29`; provides the terminal widget, PTY backend and alacritty renderer |
 | `crates/infinity-init` | PID 1: mounts `/proc`, `/sys`, `/dev`, `/dev/shm`, `/run`, configures `zram0`, runs the coldplug probe, starts the desktop session, reaps children |
 | `crates/udev-rs` | `sysfs`/`modalias` plug-and-play driver probe (PCIe, USB, I2C, ACPI) |
 
 App icons live in `crates/infinity-desktop/assets/` (terminal, files, Brave, Task
-Manager, Store, Settings, Network, Screenshot, This PC, Recycle Bin).
+Manager, Notepad, Software, Settings, Network, Screenshot, This PC, Recycle Bin).
+The taskbar window list uses `wlr-foreign-toplevel-management` (`src/windows.rs`).
 
 Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 
@@ -21,6 +22,15 @@ Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 - **Infinity Task Manager** — latest release AppImage from
   <https://github.com/zawarbaigofficial/Infinity-Task-Manager>; the image ships
   an auto-update helper and binds `Ctrl+Shift+Esc`.
+- **Infinity Notepad** — latest x64 release archive from
+  <https://github.com/zawarbaigofficial/InfinityNotepad>; default text editor
+  with a GitHub auto-update helper.
+- **Zorin OS themes** — cloned from
+  <https://github.com/ZorinOS/zorin-desktop-themes> and
+  <https://github.com/ZorinOS/zorin-icon-themes> and copied into
+  `/usr/share/themes` and `/usr/share/icons`.
+- **Software** — Ubuntu's GNOME Software center (APT/PackageKit, Flatpak,
+  Snap); the old Infinity Store is removed.
 - **NetworkManager** — Ubuntu 26.04 LTS package installed inside the rootfs; the
   desktop panel and Settings use `nmcli` to scan, connect and control Wi-Fi.
 - **Screenshot / time sync** — `desktop/infinity-screenshot.sh` (grim) and
@@ -39,7 +49,7 @@ Support files:
 - `kernel/infinity_x64.config` — hardened kernel configuration reference
 - `scripts/build-live-iso.sh` — wrapper for the repository root ISO builder
 - `scripts/fetch-upstream-apps.sh` — fetches/builds Infinity Task Manager,
-  Infinity File Manager and Brave Browser
+  Infinity Notepad, Infinity File Manager, Brave Browser and Zorin themes
 
 ## Build
 

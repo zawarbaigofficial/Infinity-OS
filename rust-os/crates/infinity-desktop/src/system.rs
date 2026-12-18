@@ -21,6 +21,8 @@ pub struct DesktopPrefs {
     pub clock_24h: bool,
     /// UI scale in percent (100 = normal, 125 = 125%%). Applied to egui apps.
     pub ui_scale: u32,
+    /// Taskbar layout: "center" (Windows 11) or "left".
+    pub taskbar_align: String,
 }
 
 fn accent_color(name: &str) -> Color32 {
@@ -42,6 +44,7 @@ impl Default for DesktopPrefs {
             timezone: String::new(),
             clock_24h: true,
             ui_scale: 100,
+            taskbar_align: "center".to_string(),
         }
     }
 }
@@ -73,6 +76,10 @@ pub fn load_prefs() -> DesktopPrefs {
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(100)
             .clamp(75, 200),
+        taskbar_align: map
+            .get("taskbar_align")
+            .cloned()
+            .unwrap_or_else(|| "center".to_string()),
     }
 }
 

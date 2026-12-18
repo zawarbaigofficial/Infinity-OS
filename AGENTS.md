@@ -39,7 +39,7 @@ straight into a native Rust desktop on Wayland (labwc), on top of an Ubuntu
 | Path | Purpose |
 | --- | --- |
 | `rust-os/crates/infinity-desktop/` | Native Rust desktop shell (egui/eframe): icons, taskbar, Start menu, network panel, context menu, wallpaper, clock, battery, terminal |
-| `rust-os/crates/infinity-control/` | `infinity-settings` and `infinity-store` binaries |
+| `rust-os/crates/infinity-control/` | `infinity-settings` binary (Infinity Store was removed; Software is GNOME Software) |
 | `rust-os/crates/infinity-init/` | PID 1 init for the live system |
 | `rust-os/crates/udev-rs/` | Hardware/udev probe |
 | `rust-os/desktop/` | Live session script (`infinity-session.sh`), labwc config (`labwc/rc.xml`), `infinity-screenshot.sh`, `time-sync.sh` |
@@ -94,7 +94,12 @@ python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/
 - **Use the native Rust stack** (egui/eframe, Slint upstream apps) instead of
   importing Cinnamon/Muffin. The session must stay Wayland/labwc with XWayland.
 - **Waydroid is not preinstalled.** It needs a binder-enabled kernel. XWayland
-  is enabled for Wine, and Wine is available in Infinity Store.
+  is enabled for Wine; install Wine from Software (GNOME Software).
+- **Infinity Store is removed.** Do not add `infinity-store` back. Software is
+  Ubuntu's `gnome-software` with PackageKit/APT, Flatpak and Snap packages.
+- **Theme sources are remote.** Zorin GTK/icon themes are cloned at build time;
+  the default GTK theme is `ZorinBlue-Dark` with `Zorin` icons. See
+  `docs/DESKTOP-CUSTOMIZATION.md`.
 - **Check network/Battery/time behavior from real system data** (`nmcli`,
   `/sys/class/power_supply`, system timezone). Do not add dummy values.
 - **CI failure logs:** action logs need auth (403 unauthenticated). On failure,

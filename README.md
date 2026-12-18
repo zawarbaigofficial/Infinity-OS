@@ -5,7 +5,8 @@ drives, built on the **Ubuntu 26.04 LTS (resolute)** archive. It boots straight
 into a native Rust desktop with a modern Windows 11 style: wallpapers,
 personalization, desktop shortcuts, centered taskbar, Start menu, real Wi-Fi and
 Ethernet, battery/time status, right-click desktop menu, screenshots, a full
-Settings app, Infinity Store (APT) and a built-in tabbed terminal.
+Settings app, GNOME Software (APT, Flatpak, Snap), Infinity Notepad and a real
+compositor-managed Infinity Terminal window.
 
 Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 `sudo apt install <package>` work against the Ubuntu 26.04 LTS repositories.
@@ -17,8 +18,9 @@ Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 | **Infinity File Manager** | Modern two-pane file manager (Rust + Slint) | [zawarbaigofficial/Infinity-File-Manager](https://github.com/zawarbaigofficial/Infinity-File-Manager) |
 | **Brave Browser** | Default web browser | [brave/brave-browser](https://github.com/brave/brave-browser) |
 | **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage. Opens in a window with `Ctrl+Shift+Esc` and auto-updates from its GitHub releases | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
-| **Infinity Settings** | Real settings app: system, personalization (wallpaper/accent), network, devices, apps, accounts, time/language, keyboard, mouse/touchpad, privacy, firewall and Ubuntu updates | `rust-os/crates/infinity-control` |
-| **Infinity Store** | APT software store: featured apps, search, install/remove, updates from Ubuntu 26.04 LTS | `rust-os/crates/infinity-control` |
+| **Infinity Settings** | Real settings app: system, themes/icons/cursors/accent with live system-wide sync, collapsible sidebar, network, devices, apps, accounts, time/language, keyboard, mouse/touchpad, privacy, firewall and Ubuntu updates | `rust-os/crates/infinity-control` |
+| **Software** | Ubuntu's GNOME Software center for `.deb` (APT/PackageKit), Flatpak (Flathub) and Snap packages | `gnome-software` (Ubuntu package) |
+| **Infinity Notepad** | Lightweight default text editor with GitHub release auto-update | [zawarbaigofficial/InfinityNotepad](https://github.com/zawarbaigofficial/InfinityNotepad) |
 | **Screenshot** | Wayland screen capture with `grim` to `/home/live/Pictures` (Print key or desktop menu) | `grim` + `desktop/infinity-screenshot.sh` |
 | **NetworkManager** | Real Wi-Fi/Ethernet connections from Ubuntu 26.04 LTS, used by the desktop panel and Settings | Ubuntu package |
 | **infinity-init** | PID 1 init (mounts, zram, coldplug, session) | Infinity OS crate |
@@ -28,7 +30,13 @@ The desktop is labwc (Wayland compositor) running `infinity-desktop`, built with
 egui/eframe 0.29. labwc handles real window management: move, resize, snap
 (`Super+Left/Right/Up/Down`), maximize (`Super+A`), minimize (`Super+H`), close
 (`Super+Q`), Alt+Tab / Alt+Shift+Tab, and four workspaces (`Super+1..4`,
-`Super+Shift+1..4` moves the active window). The taskbar quick settings panel
+`Super+Shift+1..4` moves the active window). The taskbar lists real open windows
+from `wlr-foreign-toplevel-management`: click to focus, middle-click to close,
+right-click for Switch/Restore, Minimize, Maximize and Close. Desktop icons can
+be dragged to reorder them. GTK themes and icon packs come from the Zorin OS
+GitHub organization and Settings applies theme, icon, cursor, accent, dark/light
+mode and taskbar layout to the whole system live (`labwc --reconfigure`,
+GTK 3/4 settings, gsettings). See `docs/DESKTOP-CUSTOMIZATION.md`. The taskbar quick settings panel
 (clock or battery button on the right) shows Wi-Fi, battery, display and recent
 notifications, with fast controls for network, Settings, Task Manager,
 screenshots and power. Display scaling (`ui_scale`, 75-200%) is in Settings →
@@ -141,12 +149,18 @@ build-live-iso.sh          ISO builder (local and CI)
 - **Battery and clock** read `/sys/class/power_supply` and the system timezone.
   The clock syncs from an HTTPS time server once the network connects.
 - **APT / Ubuntu 26.04 LTS**: `sudo apt update`, `sudo apt upgrade` and
-  `sudo apt install` work in Infinity Terminal; Infinity Store uses the same APT
-  archive.
+  `sudo apt install` work in Infinity Terminal; GNOME Software uses the same
+  APT archive through PackageKit.
 - **XWayland** is available for Wine (`sudo apt install wine` or install Wine
-  from Infinity Store). Waydroid needs a binder-enabled kernel and is not
+  from Software). Waydroid needs a binder-enabled kernel and is not
   preinstalled on the default mainline kernel.
-- **Ubuntu Cinnamon features** such as a Settings app, personalization, desktop
-  right-click actions, screenshots, windowed apps and a software store are
-  implemented natively in Rust in this repository, so they work with the
-  Wayland/labwc desktop instead of replacing it with Cinnamon/Muffin.
+- **Software:** the old Infinity Store is removed. GNOME Software is the
+  software center; PackageKit, polkitd, Flatpak/Flathub and snapd are installed.
+  `.deb` and Flatpak work without systemd; snaps need `snapd`, which normally
+  requires systemd and therefore may not work in the live session.
+- **Infinity Notepad** is the default text-file handler and updates itself from
+  its GitHub releases.
+- **Desktop extras:** themes/icons/cursors come from
+  https://github.com/ZorinOS (zorin-desktop-themes, zorin-icon-themes). Full
+  sources, removed packages and customization keys are in
+  `docs/DESKTOP-CUSTOMIZATION.md`.

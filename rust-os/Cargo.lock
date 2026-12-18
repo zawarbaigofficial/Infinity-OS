@@ -1670,6 +1670,8 @@ dependencies = [
  "egui_extras",
  "egui_term",
  "libc",
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@ pub mod network;
 pub mod system;
 pub mod terminal;
 pub mod theme;
+pub mod windows;
 
 use std::fs;
 use std::io::Write;

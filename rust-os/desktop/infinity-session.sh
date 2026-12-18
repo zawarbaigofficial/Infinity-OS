@@ -131,6 +131,31 @@ if command -v NetworkManager >/dev/null 2>&1; then
   sleep 2
   timeout 12 nmcli device wifi rescan >/dev/null 2>&1 || true
   log "NetworkManager started: $(nmcli -t -f STATE general 2>/dev/null | head -n1) radio=$(nmcli radio wifi 2>/dev/null) devices=$(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null | tr '\n' ';')"
+
+# PolicyKit and PackageKit: GNOME Software uses them to install and remove
+# .deb packages from APT without systemd. Both run on the system bus.
+for pk in /usr/lib/polkit-1/polkitd /usr/libexec/polkitd; do
+  if [ -x "$pk" ]; then
+    "$pk" --no-debug >/tmp/polkitd.log 2>&1 &
+    log "polkitd started ($pk)"
+    break
+  fi
+done
+for pk in /usr/libexec/packagekitd /usr/lib/packagekit/packagekitd /usr/lib/packagekit-daemon; do
+  if [ -x "$pk" ]; then
+    "$pk" >/tmp/packagekitd.log 2>&1 &
+    log "packagekitd started ($pk)"
+    break
+  fi
+done
+# Flatpak (Flathub) and snap backends for Software; harmless when missing.
+if command -v flatpak >/dev/null 2>&1; then
+  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/tmp/flathub.log 2>&1 &
+  log "flatpak available ($(flatpak --version 2>/dev/null | head -n1))"
+fi
+if command -v snap >/dev/null 2>&1; then
+  log "snap client available ($(snap version 2>/dev/null | head -n1)); snapd needs systemd"
+fi
   log "wifi drivers: $(lsmod 2>/dev/null | grep -E 'cfg80211|mac80211|iwl|rtw|rtl|ath|mt76|brcm|mwifiex|rsi|wilc' | cut -d' ' -f1 | tr '\n' ' ')"
   [ -d /sys/class/ieee80211 ] || log "warning: NetworkManager has no Wi-Fi phy; run infinity-wifi-report for details"
 else

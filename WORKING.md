@@ -36,9 +36,10 @@ Rules:
   Artifacts: `infinity-os-live-iso` and `infinity-os-live-iso-main-43`
   (about 1.22 GB each).
   URL: https://github.com/zawarbaigofficial/Infinity-OS/actions/runs/50264781809
-- **Desktop apps:** Infinity Desktop, Infinity Terminal, Infinity Settings,
-  Infinity Store, Infinity Task Manager, Infinity File Manager, Brave Browser,
-  Screenshot (`grim`), NetworkManager.
+- **Desktop apps:** Infinity Desktop, Infinity Terminal, Infinity Notepad,
+  Infinity Settings, GNOME Software (APT/Flatpak/Snap), Infinity Task Manager,
+  Infinity File Manager, Brave Browser, Screenshot (`grim`), NetworkManager.
+  Infinity Store is removed.
 - **Implementation status:**
   - Ubuntu 26.04 APT: done; works in terminal (`sudo apt update/upgrade/install`)
     and in Infinity Store.
@@ -83,6 +84,69 @@ Rules:
   not replace the default pinned kernel without agreement).
 
 ## Work log
+
+### 2026-12-18 — Remove Store, add GNOME Software + Zorin themes + Notepad + taskbar windows
+- **Agent:** Codebuff / Buffy
+- **Commit:** pending
+- **Changed:**
+  - **Infinity Store removed:** deleted `src/store.rs`, the `infinity-store`
+    binary and asset, its desktop entry, icon install and all desktop/menu
+    references. Replaced by Ubuntu's **GNOME Software** (`gnome-software`) in
+    the desktop app list, taskbar, Start menu and Settings → Apps.
+  - **Software backends:** rootfs installs `gnome-software`, `packagekit`,
+    `polkitd`, `flatpak`, `gnome-software-plugin-flatpak`, `snapd`,
+    `gnome-software-plugin-snap` (each optional, so a missing package does not
+    fail the build). Flathub remote is added at build time. A polkit rule lets
+    the `live` user install/remove packages without a prompt. The session
+    starts `polkitd` and `packagekitd`, adds Flathub and logs flatpak/snap.
+    Snapd still needs systemd; this is documented as a live-session limit.
+  - **Zorin themes:** fetch script clones `ZorinOS/zorin-desktop-themes` and
+    `ZorinOS/zorin-icon-themes`; build copies the `Zorin*` themes/icons into
+    the rootfs `/usr/share/themes` and `/usr/share/icons`. Defaults are
+    `ZorinBlue-Dark` GTK theme, `Zorin` icons, Adwaita cursor 24 px, dark mode.
+  - **Settings:** new GTK theme / icon pack / cursor / dark-light mode / taskbar
+    layout controls, accent, "Apply theme system-wide" and "Reset Infinity
+    defaults". Apply writes GTK 3/4 `settings.ini`, labwc environment, user
+    `themerc-override` and `Infinity` theme, gsettings keys and settings.conf,
+    then runs `labwc --reconfigure`. Sidebar is collapsible (compact/expanded,
+    saved as `settings_sidebar_compact`). Apps card opens GNOME Software.
+  - **Desktop shell:** taskbar layout pref (`center` / `left`); real open-window
+    list from `wlr-foreign-toplevel-management` (`src/windows.rs`, new
+    `wayland-client` + `wayland-protocols-wlr` deps): click focuses, middle-click
+    closes, right-click menu has Switch/Restore, Minimize, Maximize, Close.
+    Pinned apps show running indicators. Desktop icons can be dragged to
+    reorder (saved in `desktop_order.conf`). Infinity Notepad icon/app added.
+  - **Infinity Notepad:** fetch script gets the latest x64 `.tar.gz` release;
+    build installs `/opt/infinity-notepad`, wrapper, icon, desktop entry, MIME
+    associations (default for text/plain, Markdown, source and config files;
+    HTML stays with Brave) and a GitHub auto-update helper. Directories are
+    owned by `live` so both Notepad and Task Manager updaters can write.
+  - **labwc:** added `Super+N` Notepad, `Super+S` Software, `Alt+Space` window
+    client menu, `Super+Shift+S` screenshot, and window rules for Notepad and
+    Software; removed the Store rule.
+  - **Docs:** new `docs/DESKTOP-CUSTOMIZATION.md` (theme sources, removed
+    packages, shortcuts, customization files); README/rust-os README/AGENTS
+    updated.
+- **Files:** `build-live-iso.sh`, `.github/workflows/build-live-iso.yml`
+  (unchanged in this round), `rust-os/scripts/fetch-upstream-apps.sh`,
+  `rust-os/desktop/infinity-session.sh`, `rust-os/desktop/labwc/rc.xml`,
+  `rust-os/crates/infinity-desktop/Cargo.toml`, `src/lib.rs`, `src/main.rs`,
+  `src/system.rs`, `src/windows.rs` (new), `assets/notepad.png` (new),
+  `assets/software.png` (renamed from `store.png`),
+  `rust-os/crates/infinity-control/Cargo.toml`, `src/lib.rs`, `src/settings.rs`,
+  deleted `src/store.rs` and `assets/store.png`, `README.md`, `rust-os/README.md`,
+  `AGENTS.md`, `docs/DESKTOP-CUSTOMIZATION.md` (new)
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed; `bash -n build-live-iso.sh`, `bash -n
+  rust-os/scripts/fetch-upstream-apps.sh`, `sh -n
+  rust-os/desktop/infinity-session.sh` passed; `rc.xml` XML parse passed.
+- **Not checked:** No ISO was built locally (needs root/Ubuntu host). GUI not
+  viewed; Zorin theme sync, window list, drag reorder, GNOME Software installs
+  (APT/Flatpak/Snap), Notepad auto-update and `Alt+Space` menu are untested at
+  run time. CI run result not yet known.
+- **Next:** Let the live ISO workflow build; boot the ISO and test Software
+  installs, theme switching, window list buttons, Notepad default open and
+  auto-update. Snap packages remain limited by the non-systemd init.
 
 ### 2026-12-18 — Wi-Fi reliability, real terminal window, quick settings, workspaces
 - **Agent:** Codebuff / Buffy

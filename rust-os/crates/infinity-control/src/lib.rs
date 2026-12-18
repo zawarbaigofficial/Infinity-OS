@@ -1,4 +1,4 @@
-//! Shared helpers for the Infinity OS control apps (Settings and Store).
+//! Shared helpers for Infinity Settings and the other Infinity control apps.
 #![allow(float_literal_f32_fallback)]
 
 use std::collections::BTreeMap;

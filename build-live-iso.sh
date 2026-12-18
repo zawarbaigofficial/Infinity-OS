@@ -111,7 +111,7 @@ bootstrap_rootfs() {
 }
 
 # Link the live system to the Ubuntu 26.04 LTS archive so `sudo apt update`,
-# `sudo apt upgrade`, `sudo apt install ...` and Infinity Store all work.
+# `sudo apt upgrade`, `sudo apt install ...` and GNOME Software all work.
 write_apt_sources() {
   local suite="${DISTRO_SUITE}"
   local security="http://security.ubuntu.com/ubuntu/"
@@ -159,7 +159,24 @@ install_rootfs_packages() {
     sudo ufw grim xwayland network-manager wpasupplicant dbus wl-clipboard \
     curl ca-certificates rfkill iw pciutils usbutils tzdata fonts-dejavu-core ||
     die "installing the Ubuntu runtime packages failed"
-  # Refresh the lists so Infinity Store has package names before Wi-Fi connects.
+  # Software center and package backends. Install one by one so an optional
+  # package that is missing from the archive cannot stop the ISO build.
+  local pkg
+  for pkg in gnome-software packagekit flatpak gnome-software-plugin-flatpak \
+    gnome-software-plugin-snap snapd polkitd; do
+    if ! chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
+        apt-get install -y --no-install-recommends "${pkg}" >/dev/null 2>&1; then
+      warn "optional package ${pkg} is not available in ${DISTRO_SUITE}; continuing"
+    fi
+  done
+  # Flathub remote for Flatpak apps in GNOME Software. This needs network; the
+  # build host normally has it, and failure is not fatal.
+  if chroot "${ROOTFS}" sh -c 'command -v flatpak >/dev/null 2>&1'; then
+    chroot "${ROOTFS}" flatpak remote-add --if-not-exists flathub \
+      https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 ||
+      warn "could not add the Flathub remote at build time"
+  fi
+  # Refresh the lists so Software has package names before Wi-Fi connects.
   chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
   chroot "${ROOTFS}" apt-get clean || true
   rm -f "${ROOTFS}/usr/sbin/policy-rc.d" || true
@@ -558,6 +575,12 @@ ENVEOF
 # Infinity OS desktop settings (edited by Infinity Settings)
 wallpaper=bloom
 accent=cyan
+gtk_theme=ZorinBlue-Dark
+icon_theme=Zorin
+cursor_theme=Adwaita
+theme_mode=dark
+taskbar_align=center
+settings_sidebar_compact=false
 timezone=Etc/UTC
 language=en_US.UTF-8
 keyboard_layout=us
@@ -570,13 +593,44 @@ microphone=true
 location=false
 SETEOF
 
+  # Default GTK look: Zorin OS Blue Dark theme, Zorin icons, Adwaita cursor.
+  local gtk_ini
+  gtk_ini='[Settings]
+gtk-theme-name=ZorinBlue-Dark
+gtk-icon-theme-name=Zorin
+gtk-cursor-theme-name=Adwaita
+gtk-cursor-theme-size=24
+gtk-application-prefer-dark-theme=1
+gtk-font-name=DejaVu Sans 10
+'
+  for ver in 3.0 4.0; do
+    mkdir -p "${ROOTFS}/etc/gtk-${ver}" "${home}/.config/gtk-${ver}"
+    printf '%s' "${gtk_ini}" > "${ROOTFS}/etc/gtk-${ver}/settings.ini"
+    printf '%s' "${gtk_ini}" > "${home}/.config/gtk-${ver}/settings.ini"
+  done
+
+  # PolicyKit rule: the live user may install and remove packages and Flatpak
+  # apps from Software without a password prompt (live system has no polkit agent).
+  mkdir -p "${ROOTFS}/etc/polkit-1/rules.d"
+  cat > "${ROOTFS}/etc/polkit-1/rules.d/49-infinity-live.rules" <<'POLKITEOF'
+polkit.addRule(function(action, subject) {
+    if (subject.user == "live" &&
+        (action.id.indexOf("org.freedesktop.packagekit.") == 0 ||
+         action.id.indexOf("org.freedesktop.flatpak.") == 0 ||
+         action.id.indexOf("org.freedesktop.NetworkManager.") == 0 ||
+         action.id.indexOf("org.freedesktop.UDisks2.") == 0)) {
+        return polkit.Result.YES;
+    }
+});
+POLKITEOF
+
   # Default timezone files; Infinity Settings updates both.
   ln -sf /usr/share/zoneinfo/Etc/UTC "${ROOTFS}/etc/localtime"
   printf 'Etc/UTC\n' > "${ROOTFS}/etc/timezone"
   mkdir -p "${ROOTFS}/etc/infinity"
   printf 'camera=true\nmicrophone=true\nlocation=false\n' > "${ROOTFS}/etc/infinity/privacy.conf"
   # Passwordless sudo for the live user so `sudo apt update|upgrade|install`
-  # works from Infinity Terminal and Infinity Store.
+  # works from Infinity Terminal and GNOME Software.
   mkdir -p "${ROOTFS}/etc/sudoers.d"
   printf 'live ALL=(ALL) NOPASSWD: ALL\n' > "${ROOTFS}/etc/sudoers.d/live"
   chmod 0440 "${ROOTFS}/etc/sudoers.d/live"
@@ -610,11 +664,22 @@ NMEOF
   for mimeapps in "${home}/.config/mimeapps.list" "${ROOTFS}/etc/xdg/mimeapps.list"; do
     cat > "${mimeapps}" <<'MIMEEOF'
 [Default Applications]
-text/html=brave-browser.desktop
 x-scheme-handler/http=brave-browser.desktop
 x-scheme-handler/https=brave-browser.desktop
 inode/directory=infinity-file-manager.desktop
 x-scheme-handler/file=infinity-file-manager.desktop
+text/plain=infinity-notepad.desktop
+text/markdown=infinity-notepad.desktop
+text/css=infinity-notepad.desktop
+text/javascript=infinity-notepad.desktop
+text/xml=infinity-notepad.desktop
+text/x-python=infinity-notepad.desktop
+text/x-shellscript=infinity-notepad.desktop
+text/x-rust=infinity-notepad.desktop
+text/x-csrc=infinity-notepad.desktop
+application/json=infinity-notepad.desktop
+application/xml=infinity-notepad.desktop
+application/toml=infinity-notepad.desktop
 MIMEEOF
   done
   # labwc runs autostart with WAYLAND_DISPLAY set, so GUI apps start only
@@ -645,14 +710,13 @@ EOF
   write_desktop_entry "Brave Browser" "Web browser" "brave-browser %U" "brave-browser"
   write_desktop_entry "Infinity Task Manager" "Task manager and performance monitor" "infinity-task-manager" "infinity-task-manager"
   write_desktop_entry "Settings" "System, display, network and privacy settings" "infinity-settings" "infinity-settings"
-  write_desktop_entry "Infinity Store" "Install apps and Ubuntu updates" "infinity-store" "infinity-store"
+  # GNOME Software (Ubuntu's Software center) is installed by APT and ships its
+  # own desktop entry (org.gnome.Software.desktop). No Infinity Store entry.
   write_desktop_entry "Screenshot" "Capture the screen" "infinity-screenshot" "infinity-screenshot"
   sed -i 's/^Categories=.*/Categories=System;Monitor;/' \
     "${ROOTFS}/usr/share/applications/infinity-task-manager.desktop"
   sed -i 's/^Categories=.*/Categories=Settings;System;/' \
     "${ROOTFS}/usr/share/applications/infinity-settings.desktop"
-  sed -i 's/^Categories=.*/Categories=System;PackageManager;/' \
-    "${ROOTFS}/usr/share/applications/infinity-store.desktop"
   sed -i 's/^Categories=.*/Categories=Utility;Graphics;/' \
     "${ROOTFS}/usr/share/applications/infinity-screenshot.desktop"
   cat >> "${ROOTFS}/usr/share/applications/infinity-file-manager.desktop" <<'EOF'
@@ -676,9 +740,35 @@ Categories=System;Utility;
 EOF
 }
 
+# Zorin OS GTK themes and icon packs fetched by fetch-upstream-apps.sh.
+install_zorin_themes() {
+  local themes="${APPS_DIR}/zorin-desktop-themes" icons="${APPS_DIR}/zorin-icon-themes"
+  if [ -d "${themes}" ]; then
+    log "installing Zorin OS themes into /usr/share/themes"
+    mkdir -p "${ROOTFS}/usr/share/themes"
+    for d in "${themes}"/Zorin*; do
+      [ -d "${d}" ] || continue
+      cp -a "${d}" "${ROOTFS}/usr/share/themes/" 2>/dev/null || true
+    done
+  else
+    warn "Zorin desktop themes not found in ${APPS_DIR}"
+  fi
+  if [ -d "${icons}" ]; then
+    log "installing Zorin OS icon packs into /usr/share/icons"
+    mkdir -p "${ROOTFS}/usr/share/icons"
+    for d in "${icons}"/Zorin*; do
+      [ -d "${d}" ] || continue
+      cp -a "${d}" "${ROOTFS}/usr/share/icons/" 2>/dev/null || true
+    done
+  else
+    warn "Zorin icon themes not found in ${APPS_DIR}"
+  fi
+}
+
 install_apps() {
   log "installing the Infinity OS userland"
   local bin="${RUST_DIR}/target/release"
+  install_zorin_themes
   rm -f "${ROOTFS}/sbin/init"
   install_binary "${bin}/infinity-init" "/sbin/init"
   install_binary "${bin}/udev-rs" "/sbin/udev-rs"
@@ -688,13 +778,13 @@ install_apps() {
   # Real compositor-managed terminal window (snap, maximize, Alt+Tab).
   install_binary "${bin}/infinity-terminal" "/usr/bin/infinity-terminal"
   install_binary "${bin}/infinity-settings" "/usr/bin/infinity-settings"
-  install_binary "${bin}/infinity-store" "/usr/bin/infinity-store"
 
   # Consistent Windows 11 style icons for every app.
   local icon_pair asset name
   for icon_pair in "infinity-terminal:infinity-terminal" "files:infinity-file-manager" \
     "brave:brave-browser" "monitor:infinity-task-manager" "network:infinity-network" \
-    "store:infinity-store" "settings:infinity-settings" "screenshot:infinity-screenshot" \
+    "notepad:infinity-notepad" "software:software-store" "settings:infinity-settings" \
+    "screenshot:infinity-screenshot" \
     "thispc:infinity-thispc" "trash:infinity-trash"; do
     asset="${icon_pair%%:*}"
     name="${icon_pair#*:}"
@@ -711,6 +801,94 @@ install_apps() {
   install -Dm0755 "${RUST_DIR}/desktop/infinity-wifi-report.sh" \
     "${ROOTFS}/usr/bin/infinity-wifi-report"
   install -Dm0755 "${RUST_DIR}/desktop/infinity-session.sh" "${ROOTFS}/usr/bin/infinity-session"
+
+  # Infinity Notepad — lightweight default text editor with GitHub auto-update.
+  local np="${APPS_DIR}/infinity-notepad"
+  if [ -x "${np}/infinity-notepad" ]; then
+    log "including Infinity Notepad ($(cat "${np}/version" 2>/dev/null || echo unknown))"
+    rm -rf "${ROOTFS}/opt/infinity-notepad"
+    mkdir -p "${ROOTFS}/opt/infinity-notepad" "${ROOTFS}/var/lib/infinity-notepad"
+    install_binary "${np}/infinity-notepad" "/opt/infinity-notepad/infinity-notepad"
+    printf '%s\n' "$(cat "${np}/version" 2>/dev/null || echo '')" > "${ROOTFS}/opt/infinity-notepad/version"
+    if [ -f "${np}/infinity-notepad.png" ]; then
+      install -Dm0644 "${np}/infinity-notepad.png" \
+        "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/infinity-notepad.png"
+    fi
+    cat > "${ROOTFS}/usr/lib/infinity/infinity-notepad-update" <<'EOF'
+#!/bin/sh
+# Update Infinity Notepad to the latest GitHub release when available.
+DIR=/opt/infinity-notepad
+STATE=/var/lib/infinity-notepad
+API=https://api.github.com/repos/zawarbaigofficial/InfinityNotepad/releases/latest
+mkdir -p "$STATE" 2>/dev/null || exit 0
+now="$(date +%s 2>/dev/null || echo 0)"
+last="$(cat "$STATE/last-check" 2>/dev/null || echo 0)"
+# Check at most once every 6 hours.
+[ "$last" -gt 0 ] 2>/dev/null && [ $((now - last)) -lt 21600 ] && exit 0
+mkdir "$STATE/lock" 2>/dev/null || exit 0
+trap 'rmdir "$STATE/lock" 2>/dev/null' EXIT
+printf '%s\n' "$now" > "$STATE/last-check" 2>/dev/null || true
+json="$(curl -fsSL --max-time 20 "$API" 2>/dev/null)" || exit 0
+[ -n "$json" ] || exit 0
+tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+url="$(printf '%s\n' "$json" | grep -o '"browser_download_url"[^,]*[xX]64\.tar\.gz"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
+[ -n "$tag" ] && [ -n "$url" ] || exit 0
+current="$(cat "$DIR/version" 2>/dev/null || echo '')"
+[ "$tag" = "$current" ] && exit 0
+tmp="$(mktemp -d /tmp/inp-update.XXXXXX)" || exit 0
+if ! curl -fL --max-time 180 -o "$tmp/app.tar.gz" "$url" 2>/dev/null; then
+  rm -rf "$tmp"; exit 0
+fi
+if ! tar -xzf "$tmp/app.tar.gz" -C "$tmp" >/dev/null 2>&1; then
+  rm -rf "$tmp"; exit 0
+fi
+bin="$(find "$tmp" -type f -name infinity-notepad | head -n1)"
+if [ -n "$bin" ]; then
+  rm -rf "$DIR.new" "$DIR.old"
+  mkdir -p "$DIR.new"
+  cp "$bin" "$DIR.new/infinity-notepad"
+  chmod 0755 "$DIR.new/infinity-notepad"
+  printf '%s\n' "$tag" > "$DIR.new/version"
+  if mv "$DIR" "$DIR.old" && mv "$DIR.new" "$DIR"; then
+    rm -rf "$DIR.old"
+  else
+    mv "$DIR.old" "$DIR" 2>/dev/null || true
+  fi
+fi
+rm -rf "$tmp"
+EOF
+    chmod 0755 "${ROOTFS}/usr/lib/infinity/infinity-notepad-update"
+    cat > "${ROOTFS}/usr/bin/infinity-notepad" <<'EOF'
+#!/bin/sh
+# Infinity Notepad: update in the background, then start the text editor.
+if [ -x /usr/lib/infinity/infinity-notepad-update ]; then
+  /usr/lib/infinity/infinity-notepad-update >/tmp/infinity-notepad-update.log 2>&1 < /dev/null &
+fi
+exec /opt/infinity-notepad/infinity-notepad "$@"
+EOF
+    chmod 0755 "${ROOTFS}/usr/bin/infinity-notepad"
+    chown -R 1000:1000 "${ROOTFS}/opt/infinity-notepad" "${ROOTFS}/var/lib/infinity-notepad" 2>/dev/null || true
+
+    # Register Infinity Notepad as the default handler for text files.
+    cat > "${ROOTFS}/usr/share/applications/infinity-notepad.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Infinity Notepad
+GenericName=Text Editor
+Comment=Lightweight text and code editor for Infinity OS
+Exec=infinity-notepad %F
+Icon=infinity-notepad
+Terminal=false
+Categories=Utility;TextEditor;Development;
+Keywords=editor;text;code;notepad;infinity;
+MimeType=text/plain;text/markdown;text/html;text/css;text/xml;text/javascript;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-java;text/x-python;text/x-rust;text/x-go;text/x-shellscript;text/x-makefile;text/x-ruby;text/x-perl;text/x-php;text/x-lua;text/x-yaml;application/json;application/xml;application/javascript;application/x-yaml;application/toml;application/x-shellscript;
+StartupWMClass=infinity-notepad
+StartupNotify=true
+EOF
+    update-desktop-database "${ROOTFS}/usr/share/applications" >/dev/null 2>&1 || true
+  else
+    warn "Infinity Notepad not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
+  fi
 
   # Infinity File Manager (upstream Rust + Slint app, built by fetch script).
   local fm="${APPS_DIR}/infinity-file-manager"
@@ -847,6 +1025,7 @@ fi
 exec "${APPDIR}/usr/bin/infinity-task-manager" "$@"
 EOF
     chmod 0755 "${ROOTFS}/usr/bin/infinity-task-manager"
+    chown -R 1000:1000 "${ROOTFS}/opt/infinity-task-manager" "${ROOTFS}/var/lib/infinity-task-manager" 2>/dev/null || true
   else
     warn "Infinity Task Manager not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
   fi

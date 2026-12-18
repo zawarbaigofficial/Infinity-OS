@@ -9,6 +9,7 @@
 use infinity_desktop::network::{self, NetworkSnapshot, WifiNetwork};
 use infinity_desktop::system::{self, DesktopPrefs};
 use infinity_desktop::theme;
+use infinity_desktop::windows::{WindowCmd, WindowList, WindowInfo};
 
 use std::fs;
 use std::io::Write;
@@ -35,11 +36,12 @@ pub(crate) fn log(msg: &str) {
 enum AppId {
     ThisPc,
     Files,
+    Notepad,
     Terminal,
     Brave,
     Network,
     Monitor,
-    Store,
+    Software,
     Settings,
     Screenshot,
     Trash,
@@ -49,11 +51,12 @@ enum AppId {
 enum IconKind {
     Terminal,
     Files,
+    Notepad,
     Brave,
     ThisPc,
     Network,
     Monitor,
-    Store,
+    Software,
     Settings,
     Screenshot,
     Trash,
@@ -80,6 +83,12 @@ const APPS: &[AppEntry] = &[
         icon: IconKind::Files,
     },
     AppEntry {
+        id: AppId::Notepad,
+        name: "Infinity Notepad",
+        subtitle: "Fast text editor for notes and code",
+        icon: IconKind::Notepad,
+    },
+    AppEntry {
         id: AppId::Terminal,
         name: "Infinity Terminal",
         subtitle: "Integrated Rust terminal",
@@ -104,10 +113,10 @@ const APPS: &[AppEntry] = &[
         icon: IconKind::Monitor,
     },
     AppEntry {
-        id: AppId::Store,
-        name: "Infinity Store",
-        subtitle: "Install apps and Ubuntu updates",
-        icon: IconKind::Store,
+        id: AppId::Software,
+        name: "Software",
+        subtitle: "Install apps and updates: APT, Flatpak, Snap",
+        icon: IconKind::Software,
     },
     AppEntry {
         id: AppId::Settings,
@@ -132,22 +141,76 @@ const APPS: &[AppEntry] = &[
 const DESKTOP_APPS: &[AppId] = &[
     AppId::ThisPc,
     AppId::Files,
+    AppId::Notepad,
     AppId::Terminal,
     AppId::Brave,
-    AppId::Store,
+    AppId::Software,
     AppId::Settings,
     AppId::Trash,
 ];
 
 const TASKBAR_APPS: &[AppId] = &[
     AppId::Files,
+    AppId::Notepad,
     AppId::Brave,
     AppId::Terminal,
-    AppId::Store,
+    AppId::Software,
     AppId::Settings,
     AppId::Monitor,
     AppId::Network,
 ];
+
+fn app_slug(id: AppId) -> &'static str {
+    match id {
+        AppId::ThisPc => "thispc",
+        AppId::Files => "files",
+        AppId::Notepad => "notepad",
+        AppId::Terminal => "terminal",
+        AppId::Brave => "brave",
+        AppId::Network => "network",
+        AppId::Monitor => "monitor",
+        AppId::Software => "software",
+        AppId::Settings => "settings",
+        AppId::Screenshot => "screenshot",
+        AppId::Trash => "trash",
+    }
+}
+
+fn app_from_slug(slug: &str) -> Option<AppId> {
+    DESKTOP_APPS.iter().copied().find(|id| app_slug(*id) == slug)
+}
+
+const ICON_ORDER_FILE: &str = "/home/live/.config/infinity-desktop/desktop_order.conf";
+
+fn load_icon_order() -> Vec<AppId> {
+    let mut order = Vec::new();
+    if let Ok(text) = fs::read_to_string(ICON_ORDER_FILE) {
+        for line in text.lines() {
+            if let Some(id) = app_from_slug(line.trim()) {
+                if !order.contains(&id) {
+                    order.push(id);
+                }
+            }
+        }
+    }
+    for id in DESKTOP_APPS {
+        if !order.contains(id) {
+            order.push(*id);
+        }
+    }
+    order
+}
+
+fn save_icon_order(order: &[AppId]) {
+    let text: String = order
+        .iter()
+        .map(|id| format!("{}\n", app_slug(*id)))
+        .collect();
+    if let Some(parent) = std::path::Path::new(ICON_ORDER_FILE).parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(ICON_ORDER_FILE, text);
+}
 
 fn app_entry(id: AppId) -> &'static AppEntry {
     APPS.iter().find(|app| app.id == id).unwrap_or(&APPS[0])
@@ -171,7 +234,8 @@ fn launch_external(id: AppId) {
         }
         AppId::Brave => Command::new("brave-browser"),
         AppId::Monitor => Command::new("infinity-task-manager"),
-        AppId::Store => Command::new("infinity-store"),
+        AppId::Software => Command::new("gnome-software"),
+        AppId::Notepad => Command::new("infinity-notepad"),
         AppId::Settings => Command::new("infinity-settings"),
         AppId::Screenshot => Command::new("infinity-screenshot"),
         AppId::Terminal => Command::new("infinity-terminal"),
@@ -234,6 +298,11 @@ struct DesktopApp {
     applied_scale: f32,
     toast: Option<(String, Instant)>,
     notify_log: Vec<(String, Instant)>,
+    window_list: Option<WindowList>,
+    windows: Vec<WindowInfo>,
+    window_menu: Option<(Pos2, u64)>,
+    icon_order: Vec<AppId>,
+    drag_icon: Option<AppId>,
 }
 
 impl DesktopApp {
@@ -252,6 +321,11 @@ impl DesktopApp {
             .map(|b| b.status)
             .unwrap_or_else(|| "AC".to_string());
         Self {
+            window_list: WindowList::start(),
+            windows: Vec::new(),
+            window_menu: None,
+            icon_order: load_icon_order(),
+            drag_icon: None,
             launcher_open: false,
             start_search: String::new(),
             focus_search: false,
@@ -474,8 +548,18 @@ impl DesktopApp {
     }
 
     fn desktop_icon(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, app: &AppEntry, rect: Rect) {
-        let resp = ui.interact(rect, egui::Id::new(("desktop-icon", app.name)), egui::Sense::click());
+        let resp = ui.interact(
+            rect,
+            egui::Id::new(("desktop-icon", app.name)),
+            egui::Sense::click_and_drag(),
+        );
         let hovered = resp.hovered();
+        if resp.drag_started() {
+            self.drag_icon = Some(app.id);
+            self.context_menu = None;
+            self.selected_icon = Some(app.id);
+            self.select_all = false;
+        }
         let selected = self.select_all || self.selected_icon == Some(app.id);
         let painter = ui.painter().clone();
         if hovered || selected {
@@ -526,14 +610,64 @@ impl DesktopApp {
 
     fn draw_desktop_icons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, screen: Rect) {
         let mut y = 22.0;
-        for id in DESKTOP_APPS {
+        let order = self.icon_order.clone();
+        let dragging = self.drag_icon;
+        for id in &order {
             let app = app_entry(*id);
             let rect = Rect::from_min_size(
                 Pos2::new(screen.left() + 16.0, screen.top() + y),
                 Vec2::new(88.0, 86.0),
             );
-            self.desktop_icon(ui, ctx, app, rect);
+            // Hide the source icon while it is dragged; a floating copy
+            // follows the pointer below.
+            if dragging != Some(*id) {
+                self.desktop_icon(ui, ctx, app, rect);
+            }
             y += 92.0;
+        }
+
+        // Drag-and-drop reorder: drag a desktop icon onto another slot.
+        if let Some(drag_id) = self.drag_icon {
+            let pointer = ctx.input(|i| i.pointer.latest_pos());
+            if let Some(p) = pointer {
+                let app = app_entry(drag_id);
+                let ghost = Rect::from_center_size(p, Vec2::new(88.0, 86.0));
+                ui.painter().rect_filled(
+                    ghost,
+                    Rounding::same(10.0),
+                    Color32::from_black_alpha(110),
+                );
+                paint_app_icon(
+                    ui,
+                    Rect::from_center_size(Pos2::new(p.x, p.y - 10.0), Vec2::splat(48.0)),
+                    app.icon,
+                );
+                ui.painter().text(
+                    Pos2::new(p.x, p.y + 30.0),
+                    Align2::CENTER_CENTER,
+                    app.name,
+                    FontId::proportional(11.5),
+                    Color32::WHITE,
+                );
+            }
+            if ctx.input(|i| i.pointer.any_released()) {
+                if let Some(p) = pointer {
+                    let slot = ((p.y - screen.top() - 65.0) / 92.0).round() as i32;
+                    let slot = slot.clamp(0, order.len() as i32 - 1) as usize;
+                    if let Some(from) = self.icon_order.iter().position(|id| *id == drag_id) {
+                        if from != slot {
+                            let item = self.icon_order.remove(from);
+                            self.icon_order.insert(slot, item);
+                            save_icon_order(&self.icon_order);
+                            self.show_toast(&format!(
+                                "Moved {} on the desktop",
+                                app_entry(drag_id).name
+                            ));
+                        }
+                    }
+                }
+                self.drag_icon = None;
+            }
         }
     }
 
@@ -547,7 +681,12 @@ impl DesktopApp {
         p.hline(bar.x_range(), bar.top(), Stroke::new(1.0, theme::BORDER));
 
         let center_y = bar.center().y;
-        let start_rect = Rect::from_center_size(Pos2::new(bar.center().x - 250.0, center_y), Vec2::splat(40.0));
+        let anchor_x = if self.prefs.taskbar_align == "left" {
+            bar.left() + 38.0
+        } else {
+            bar.center().x - 250.0
+        };
+        let start_rect = Rect::from_center_size(Pos2::new(anchor_x, center_y), Vec2::splat(40.0));
         let search_rect = Rect::from_min_size(
             Pos2::new(start_rect.right() + 6.0, center_y - 17.0),
             Vec2::new(214.0, 34.0),
@@ -617,7 +756,7 @@ impl DesktopApp {
             let r = Rect::from_center_size(Pos2::new(x + 20.0, center_y), Vec2::splat(40.0));
             x += 46.0;
             let resp = ui.interact(r, egui::Id::new(("tb-app", app.name)), egui::Sense::click());
-            let running = false;
+            let running = self.windows.iter().any(|w| app_window_matches(*id, w));
             if resp.hovered() || resp.is_pointer_button_down_on() {
                 p.rect_filled(r, Rounding::same(8.0), theme::ELEVATED);
             }
@@ -646,6 +785,101 @@ impl DesktopApp {
             }
             if resp.hovered() {
                 resp.on_hover_text(app.name);
+            }
+        }
+
+        // Open windows (wlr-foreign-toplevel-management): real taskbar buttons
+        // with focus, minimize, maximize and close.
+        let wins = self.windows.clone();
+        if !wins.is_empty() {
+            let mut wx = bar.left() + 10.0;
+            let limit = start_rect.left() - 14.0;
+            let avail = (limit - wx).max(0.0);
+            if avail > 80.0 {
+                let count = wins.len().min(14) as f32;
+                let bw = (avail / count).clamp(76.0, 180.0);
+                for w in wins.iter().take(14) {
+                    if wx + bw > limit {
+                        break;
+                    }
+                    let r = Rect::from_min_size(
+                        Pos2::new(wx, center_y - 20.0),
+                        Vec2::new(bw - 4.0, 40.0),
+                    );
+                    let id = egui::Id::new(("tb-win", w.id));
+                    let resp = ui.interact(r, id, egui::Sense::click());
+                    if w.activated {
+                        p.rect_filled(r, Rounding::same(8.0), theme::ELEVATED);
+                        p.rect_stroke(r, Rounding::same(8.0), Stroke::new(1.0, theme::BORDER_STRONG));
+                    } else if resp.hovered() {
+                        p.rect_filled(r, Rounding::same(8.0), theme::HOVER);
+                    }
+                    if w.activated {
+                        p.rect_filled(
+                            Rect::from_center_size(
+                                Pos2::new(r.center().x, r.bottom() - 1.0),
+                                Vec2::new(18.0, 3.0),
+                            ),
+                            Rounding::same(1.5),
+                            self.prefs.accent,
+                        );
+                    }
+                    let title = if w.title.chars().count() > 3 {
+                        w.title.clone()
+                    } else {
+                        w.app_id.clone()
+                    };
+                    let max_chars = (((r.width() - 36.0) / 6.5).floor() as usize).max(4);
+                    let shown: String = if title.chars().count() > max_chars {
+                        let mut t: String = title.chars().take(max_chars.saturating_sub(1)).collect();
+                        t.push('…');
+                        t
+                    } else {
+                        title
+                    };
+                    let tint = if w.activated {
+                        self.prefs.accent
+                    } else {
+                        Color32::from_rgb(0x7A, 0x8A, 0xA6)
+                    };
+                    p.rect_filled(
+                        Rect::from_center_size(Pos2::new(r.left() + 17.0, r.center().y), Vec2::splat(18.0)),
+                        Rounding::same(5.0),
+                        tint,
+                    );
+                    p.text(
+                        Pos2::new(r.left() + 30.0, r.center().y),
+                        Align2::LEFT_CENTER,
+                        &shown,
+                        FontId::proportional(11.5),
+                        if w.minimized { theme::TEXT_DIM } else { theme::TEXT },
+                    );
+                    if resp.clicked() {
+                        if let Some(list) = &self.window_list {
+                            list.send(w.id, WindowCmd::Activate);
+                        }
+                    }
+                    if resp.middle_clicked() {
+                        if let Some(list) = &self.window_list {
+                            list.send(w.id, WindowCmd::Close);
+                        }
+                    }
+                    if resp.secondary_clicked() {
+                        let pos = ui
+                            .ctx()
+                            .input(|i| i.pointer.interact_pos())
+                            .unwrap_or_else(|| Pos2::new(r.left(), r.top()));
+                        self.window_menu = Some((pos, w.id));
+                        self.context_menu = None;
+                        self.launcher_open = false;
+                        self.quick_open = false;
+                        self.network_open = false;
+                    }
+                    if resp.hovered() {
+                        resp.on_hover_text(format!("{}  ({})", w.title, w.app_id));
+                    }
+                    wx += bw;
+                }
             }
         }
 
@@ -1514,6 +1748,70 @@ impl DesktopApp {
         }
     }
 
+    fn draw_window_menu(&mut self, ctx: &egui::Context, screen: Rect) {
+        let Some((raw_pos, id)) = self.window_menu else {
+            return;
+        };
+        let Some(win) = self.windows.iter().find(|w| w.id == id).cloned() else {
+            self.window_menu = None;
+            return;
+        };
+        let width = 210.0;
+        let height = 158.0;
+        let pos = Pos2::new(
+            raw_pos.x.clamp(8.0, (screen.right() - width - 8.0).max(8.0)),
+            raw_pos.y.clamp(8.0, (screen.bottom() - TASKBAR_H - height - 8.0).max(8.0)),
+        );
+        let mut cmd: Option<WindowCmd> = None;
+        let title: String = win.title.chars().take(28).collect();
+        egui::Area::new(egui::Id::new("window-menu"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(Color32::from_rgb(0x14, 0x18, 0x23))
+                    .rounding(Rounding::same(10.0))
+                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .shadow(theme::popup_shadow())
+                    .inner_margin(egui::Margin::symmetric(6.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 12.0);
+                        ui.label(
+                            RichText::new(title)
+                                .size(11.0)
+                                .color(theme::TEXT_DIM)
+                                .strong(),
+                        );
+                        ui.add_space(2.0);
+                        let mut item = |ui: &mut egui::Ui, label: &str, c: WindowCmd| {
+                            let resp = ui.add_sized(
+                                [ui.available_width(), 30.0],
+                                egui::Button::new(RichText::new(label).size(12.5))
+                                    .fill(Color32::TRANSPARENT)
+                                    .rounding(Rounding::same(6.0)),
+                            );
+                            if resp.clicked() {
+                                cmd = Some(c);
+                            }
+                        };
+                        item(
+                            ui,
+                            if win.minimized { "Restore window" } else { "Switch to window" },
+                            WindowCmd::Activate,
+                        );
+                        item(ui, "Minimize", WindowCmd::Minimize);
+                        item(ui, if win.maximized { "Restore size" } else { "Maximize" }, WindowCmd::Maximize);
+                        item(ui, "Close", WindowCmd::Close);
+                    });
+            });
+        if let Some(c) = cmd {
+            if let Some(list) = &self.window_list {
+                list.send(id, c);
+            }
+            self.window_menu = None;
+        }
+    }
+
     fn draw_context_menu(&mut self, ctx: &egui::Context, screen: Rect) {
         let Some((raw_pos, target)) = self.context_menu.clone() else {
             return;
@@ -1607,6 +1905,13 @@ impl eframe::App for DesktopApp {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
+        if let Some(list) = &self.window_list {
+            if let Ok(guard) = list.list.lock() {
+                if *guard != self.windows {
+                    self.windows = guard.clone();
+                }
+            }
+        }
         if now != self.last_tick {
             self.last_tick = now;
             self.prefs = system::load_prefs();
@@ -1695,6 +2000,7 @@ impl eframe::App for DesktopApp {
         self.draw_network_panel(ctx, ctx.screen_rect());
         self.draw_quick_panel(ctx, ctx.screen_rect());
         self.draw_context_menu(ctx, ctx.screen_rect());
+        self.draw_window_menu(ctx, ctx.screen_rect());
 
         // Toast notification (e.g. Wi-Fi connected).
         if let Some((msg, _)) = &self.toast {
@@ -1719,15 +2025,32 @@ impl eframe::App for DesktopApp {
 
 }
 
+/// Match an open window (from the Wayland protocol) to a pinned taskbar app.
+fn app_window_matches(id: AppId, w: &WindowInfo) -> bool {
+    let app_id = w.app_id.to_lowercase();
+    let title = w.title.to_lowercase();
+    match id {
+        AppId::Files => app_id.contains("file") || app_id.contains("slint") || title.contains("file manager"),
+        AppId::Notepad => app_id.contains("notepad") || title.contains("notepad"),
+        AppId::Brave => app_id.contains("brave") || app_id.contains("chrom") || title.contains("brave"),
+        AppId::Terminal => app_id.contains("terminal") || app_id.contains("foot") || title.contains("terminal"),
+        AppId::Software => app_id.contains("gnome-software") || title.contains("software"),
+        AppId::Settings => app_id.contains("settings") || title == "settings",
+        AppId::Monitor => app_id.contains("task-manager") || title.contains("task manager"),
+        AppId::ThisPc | AppId::Network | AppId::Screenshot | AppId::Trash => false,
+    }
+}
+
 fn paint_app_icon(ui: &egui::Ui, rect: Rect, icon: IconKind) {
     let source = match icon {
         IconKind::Terminal => egui::include_image!("../assets/infinity-terminal.png"),
         IconKind::Files => egui::include_image!("../assets/files.png"),
+        IconKind::Notepad => egui::include_image!("../assets/notepad.png"),
         IconKind::Brave => egui::include_image!("../assets/brave.png"),
         IconKind::ThisPc => egui::include_image!("../assets/thispc.png"),
         IconKind::Network => egui::include_image!("../assets/network.png"),
         IconKind::Monitor => egui::include_image!("../assets/monitor.png"),
-        IconKind::Store => egui::include_image!("../assets/store.png"),
+        IconKind::Software => egui::include_image!("../assets/software.png"),
         IconKind::Settings => egui::include_image!("../assets/settings.png"),
         IconKind::Screenshot => egui::include_image!("../assets/screenshot.png"),
         IconKind::Trash => egui::include_image!("../assets/trash.png"),

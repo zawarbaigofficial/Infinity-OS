@@ -9,6 +9,8 @@
 #    https://github.com/zawarbaigofficial/Infinity-File-Manager
 #  * Brave Browser — extracted from the official Debian package. Brave is the
 #    default web browser in the live image.
+#  * Infinity Notepad — the latest x64 release archive, the default text editor.
+#  * Zorin OS themes and icon packs from github.com/ZorinOS for the GTK look.
 
 set -euo pipefail
 
@@ -167,7 +169,94 @@ fetch_brave() {
   fi
 }
 
+# Infinity Notepad — the default lightweight text editor (Rust).
+# Downloads the latest x64 release archive and keeps the version tag so the
+# in-image auto-updater can compare it with newer GitHub releases.
+fetch_infinity_notepad() {
+  local dest="${APPS_DIR}/infinity-notepad"
+  if [ -x "${dest}/infinity-notepad" ] && [ -f "${dest}/version" ]; then
+    log "Infinity Notepad already present ($(cat "${dest}/version"))"
+    return 0
+  fi
+
+  local release tag url
+  release="$(curl -fsSL --retry 3 --retry-delay 2 \
+    "https://api.github.com/repos/zawarbaigofficial/InfinityNotepad/releases/latest" || true)"
+  tag="$(printf '%s\n' "${release}" |
+    python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("tag_name",""))
+except Exception: pass' || true)"
+  url="$(printf '%s\n' "${release}" |
+    python3 -c 'import json,sys
+try:
+  for a in json.load(sys.stdin).get("assets", []):
+    n=a.get("name","").lower()
+    if n.endswith(".tar.gz") and ("x64" in n or "amd64" in n):
+      print(a.get("browser_download_url","")); break
+except Exception: pass' || true)"
+  if [ -z "${url}" ]; then
+    log "no x86_64 archive in the InfinityNotepad releases; skipping"
+    return 0
+  fi
+
+  mkdir -p "${APPS_DIR}"
+  local tarball="${APPS_DIR}/infinity-notepad.tar.gz" work="${APPS_DIR}/infinity-notepad-extract"
+  log "downloading Infinity Notepad ${tag}"
+  if ! curl -fL --retry 3 --retry-delay 2 -o "${tarball}" "${url}"; then
+    log "download failed; skipping Infinity Notepad"
+    return 0
+  fi
+  rm -rf "${work}" "${dest}"
+  mkdir -p "${work}"
+  if ! tar -xzf "${tarball}" -C "${work}"; then
+    log "cannot extract Infinity Notepad archive; skipping"
+    rm -rf "${work}" "${tarball}"
+    return 0
+  fi
+  local bin
+  bin="$(find "${work}" -type f -name infinity-notepad -perm -u+x | head -n1)"
+  if [ -z "${bin}" ]; then
+    log "unexpected Infinity Notepad archive layout; skipping"
+    rm -rf "${work}" "${tarball}"
+    return 0
+  fi
+  mkdir -p "${dest}"
+  cp "${bin}" "${dest}/infinity-notepad"
+  chmod 0755 "${dest}/infinity-notepad"
+  local dir
+  dir="$(dirname "${bin}")"
+  [ -f "${dir}/infinity-notepad.png" ] && cp "${dir}/infinity-notepad.png" "${dest}/infinity-notepad.png"
+  [ -f "${dir}/infinity-notepad.desktop" ] && cp "${dir}/infinity-notepad.desktop" "${dest}/infinity-notepad.desktop"
+  printf '%s\n' "${tag}" > "${dest}/version"
+  rm -rf "${work}" "${tarball}"
+  log "Infinity Notepad ${tag} ready in ${dest}"
+}
+
+# Zorin OS themes, icons and cursor data from the Zorin OS GitHub organization.
+# These provide the GTK themes and icon packs used by Settings.
+fetch_zorin_themes() {
+  local themes="${APPS_DIR}/zorin-desktop-themes" icons="${APPS_DIR}/zorin-icon-themes"
+  if [ -d "${themes}/.git" ] || [ -d "${themes}/ZorinBlue-Dark" ]; then
+    log "Zorin desktop themes already present"
+  else
+    rm -rf "${themes}"
+    log "cloning Zorin OS desktop themes (GTK, shell) from GitHub"
+    git clone --depth 1 https://github.com/ZorinOS/zorin-desktop-themes.git "${themes}" \
+      || log "Zorin desktop themes clone failed; skipping"
+  fi
+  if [ -d "${icons}/.git" ] || [ -d "${icons}/Zorin" ]; then
+    log "Zorin icon themes already present"
+  else
+    rm -rf "${icons}"
+    log "cloning Zorin OS icon themes from GitHub"
+    git clone --depth 1 https://github.com/ZorinOS/zorin-icon-themes.git "${icons}" \
+      || log "Zorin icon themes clone failed; skipping"
+  fi
+}
+
 fetch_infinity_task_manager
 fetch_infinity_file_manager
 fetch_brave
+fetch_infinity_notepad
+fetch_zorin_themes
 log "done"
