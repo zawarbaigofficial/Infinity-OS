@@ -1,0 +1,166 @@
+# WORKING.md — shared AI agent work log
+
+This is the shared handoff log for every AI agent that works on Infinity OS.
+Read `AGENTS.md` first. Add a new entry at the top of `Work log` in the same
+commit as your project change. Never delete old entries.
+
+## How to write an entry
+
+Copy this template. Keep it short and specific.
+
+```md
+### YYYY-MM-DD — short title
+- **Agent:** name or tool (for example Codebuff / Buffy)
+- **Commit:** `<hash>` or `pending`
+- **Changed:** what changed and why.
+- **Files:** `path/a`, `path/b`
+- **Checked:** commands you ran and the result.
+- **Not checked:** anything you did not view or run (UI, real Wi-Fi, etc.).
+- **Next:** the next step or open issue for the next agent.
+```
+
+Rules:
+- Newest entry goes at the top.
+- Write only facts. If you did not see it run, write "not checked".
+- Mention CI run numbers and artifact names when a push triggers the ISO build.
+- If two agents edit this file at once, merge the entries; do not drop either.
+
+## Current state
+
+- **Version:** workspace `1.5.0`. ISO name pattern `infinity-os-1.5-x86_64-live.iso`.
+- **Base:** Ubuntu 26.04 LTS (`resolute`) root file system, APT sources for
+  `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`.
+- **Desktop:** labwc (Wayland) with XWayland, `infinity-desktop` in egui/eframe
+  0.29, Limine hybrid UEFI + BIOS boot, pinned mainline kernel `7.3.9`.
+- **Last passing workflow:** run 42 (`faf37b1`), QEMU boot test passed.
+  Artifacts: `infinity-os-live-iso` and `infinity-os-live-iso-main-42`
+  (about 1 GB each).
+  URL: https://github.com/zawarbaigofficial/Infinity-OS/actions/runs/50084410777
+- **Desktop apps:** Infinity Desktop, Infinity Terminal, Infinity Settings,
+  Infinity Store, Infinity Task Manager, Infinity File Manager, Brave Browser,
+  Screenshot (`grim`), NetworkManager.
+- **Implementation status:**
+  - Ubuntu 26.04 APT: done; works in terminal (`sudo apt update/upgrade/install`)
+    and in Infinity Store.
+  - Network panel: real `nmcli` scan/connect/enable radio. Ethernet connected in
+    QEMU run 41/42 (`ens3`). Wi-Fi hardware not tested.
+  - Battery, timezone clock, HTTPS time sync: implemented, not viewed on a real
+    laptop.
+  - Infinity Settings (System, Personalization, Network, Devices, Apps,
+    Accounts, Time & Language, Keyboard, Mouse & Touchpad, Privacy, Firewall &
+    Updates, About): implemented, not viewed on a display.
+  - Infinity Store (featured apps, APT search, install/remove, updates): own
+    code compiled and runs in live image; install flow not tested in QEMU.
+  - Wallpaper presets, custom wallpaper, accent colours, desktop icons, desktop
+    right-click menu, screenshots: implemented, not viewed on a display.
+  - Labwc window rules for Task Manager, File Manager, Settings and Store:
+    configured, not visually verified.
+  - Wayland session and XWayland for Wine: done. Waydroid is not preinstalled
+    because it needs a binder-enabled kernel.
+
+## Known issues and unverified items
+
+1. No UI screenshot or manual visual review yet for Settings, Store, new icons,
+   context menu, wallpaper/accent changes, or window rules.
+2. Wi-Fi scanning and connecting were not tested on a real Wi-Fi adapter.
+3. Battery reading and clock/timezone display were not tested on laptop
+   hardware.
+4. Screenshot output and Store package installs were not tested in the live
+   system.
+5. `README.md` still shows an older ISO name (`1.4`) in some examples and says
+   build host Ubuntu 24.04+; check before editing docs.
+6. Waydroid requires a binder-enabled kernel; not included.
+
+## Suggested next tasks
+
+- Boot the run 42 ISO on a real laptop. Check Wi-Fi connect, battery, clock,
+  Settings, Store, screenshots and taskbar windows.
+- Fix any issues found, then update this log.
+- Optionally add a binder-enabled kernel variant for Waydroid (large change; do
+  not replace the default pinned kernel without agreement).
+
+## Work log
+
+### 2026-12-18 — Add AGENTS.md and WORKING.md for multi-agent work
+- **Agent:** Codebuff / Buffy
+- **Commit:** pending
+- **Changed:** Added root instructions for AI agents and a shared work log so
+  multiple agents can see what is done, what was checked and what is next.
+- **Files:** `AGENTS.md`, `WORKING.md`
+- **Checked:** Read repo layout, `README.md` and
+  `.github/workflows/build-live-iso.yml`. Markdown-only change; no build needed.
+  `**.md` files are ignored by the ISO workflow trigger.
+- **Not checked:** No runtime or GUI behavior changed.
+- **Next:** Boot the latest ISO and work through the unverified items above.
+
+### 2026-12-17 — Fix labwc startup; run 42 passes QEMU boot test
+- **Agent:** Codebuff / Buffy
+- **Commit:** `faf37b1`
+- **Changed:** Removed `export WAYLAND_DISPLAY=wayland-0` from
+  `infinity-session.sh`. labwc must create its own DRM backend; the exported
+  variable made it try a missing nested Wayland display. Removed the unsupported
+  `ToggleShowDesktop` keybind (`W-d`) from `labwc/rc.xml`. Deleted the captured
+  `ci-boot-log.txt` from the previous failed run.
+- **Files:** `rust-os/desktop/infinity-session.sh`,
+  `rust-os/desktop/labwc/rc.xml`, removed `ci-boot-log.txt`
+- **Checked:** `sh -n rust-os/desktop/infinity-session.sh`, XML parse of
+  `rc.xml`. Workflow run 42 built the ISO and passed the QEMU smoke test;
+  artifacts uploaded. Boot log from run 41 showed NetworkManager connected on
+  `ens3`, XWayland found, udev and resolute data working.
+- **Not checked:** UI appearance and hardware Wi-Fi/battery.
+- **Next:** Manual boot test on hardware.
+
+### 2026-12-17 — Capture live boot log from run 41 failure
+- **Agent:** GitHub Actions CI (`infinity-ci`)
+- **Commit:** `67e226b`
+- **Changed:** CI committed `ci-boot-log.txt` because run 41 timed out in QEMU.
+  The log showed labwc `unable to create backend` repeated every second.
+- **Files:** `ci-boot-log.txt` (removed later in `faf37b1`)
+- **Checked:** Read log lines for session, NetworkManager, udev, XWayland.
+- **Not checked:** Not applicable.
+- **Next:** Fixed in `faf37b1`.
+
+### 2026-12-17 — Preserve Ubuntu 26.04 loader and udev/XKB data
+- **Agent:** Codebuff / Buffy
+- **Commit:** `833ef77`
+- **Changed:** Fixed run 40 build failure where the build-host dynamic loader
+  overwrote the Ubuntu 26.04 loader and chroot commands segfaulted. The loader is
+  now copied only if missing; rootfs udev/XKB/font data is kept.
+- **Files:** `build-live-iso.sh`
+- **Checked:** Workflow run 41 build step succeeded.
+- **Not checked:** QEMU failed in run 41 due to the separate session issue.
+- **Next:** Fixed in `faf37b1`.
+
+### 2026-12-17 — Major feature update: Ubuntu 26.04, Settings, Store, network, desktop
+- **Agent:** Codebuff / Buffy
+- **Commit:** `4ad9c12`
+- **Changed:** Switched rootfs to Ubuntu 26.04 LTS (`resolute`) and linked APT to
+  its repositories. Installed rootfs runtime packages (NetworkManager,
+  wpa_supplicant, D-Bus, sudo, ufw, grim, XWayland, curl, tzdata, fonts, etc.).
+  Added native Rust `infinity-control` crate with Settings and Store binaries.
+  Added real network parsing and Wi-Fi control, battery and timezone clock,
+  time-sync helper, screenshot helper, right-click desktop menu, wallpaper and
+  accent personalization, PNG app icons, labwc window rules, XWayland and Wine
+  prefix setup, and Time & Language settings. Updated session, `rc.xml`,
+  workflow QEMU timeout (600 s), READMEs and workspace version `1.5.0`.
+- **Files:** `build-live-iso.sh`, `.github/workflows/build-live-iso.yml`,
+  `rust-os/crates/infinity-desktop/src/main.rs`,
+  `rust-os/crates/infinity-desktop/src/network.rs`,
+  `rust-os/crates/infinity-desktop/src/system.rs`,
+  `rust-os/crates/infinity-control/*`, `rust-os/desktop/*`,
+  `rust-os/crates/infinity-desktop/assets/*.png`, `README.md`,
+  `rust-os/README.md`, `rust-os/Cargo.toml`
+- **Checked:** `cargo check --workspace` passed. QEMU run 41 reached the live
+  session but labwc failed to start (fixed in `faf37b1`).
+- **Not checked:** UI on a display, real Wi-Fi, battery, Store installs.
+- **Next:** Run 42 verification.
+
+### Before 2026-12-17 — Earlier milestone
+- **Agent:** Earlier agent sessions
+- **Changed:** Replaced Mission Center with Infinity Task Manager v0.6.0 (with
+  auto-update and `Ctrl+Shift+Esc` window shortcut), fixed
+  `libwayland-egl.so.1`, added Limine hybrid BIOS/UEFI boot, labwc Wayland
+  desktop, Rust init, `udev-rs`, tabbed terminal, and ran workflow run 39 with
+  ISO artifacts.
+- **Checked:** Run 39 succeeded.
+- **Not checked:** Full details are in the git history before `4ad9c12`.
