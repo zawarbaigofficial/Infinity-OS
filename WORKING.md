@@ -88,7 +88,7 @@ Rules:
 
 ### 2026-12-20 — Infinity-OS 1.0 Beta GitHub release
 - **Agent:** Codebuff / Buffy
-- **Commit:** `db4e0cf`
+- **Commit:** `5430541`
 - **Changed:**
   - Version is now `1.0.0-beta` in the workspace, the init banner and the
     default `ISO_NAME`, so the ISO is
