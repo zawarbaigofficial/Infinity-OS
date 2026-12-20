@@ -103,7 +103,7 @@ Rules:
 
 ### 2026-12-20 — Beta 2: fix laptop crash, Intel firmware, installer, green terminal
 - **Agent:** Codebuff / Buffy
-- **Commit:** `pending`
+- **Commit:** `ecc4f25`
 - **Changed:**
   - **Session/labwc crash fixes:** `rc.xml` `Alt+Print` -> `A-Print` (fixes the
     rcxml "expect <keybind key=>" errors and "Invalid keybind"). Session
