@@ -14,15 +14,16 @@ Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 | App | What it does | Source |
 | --- | --- | --- |
 | **Infinity Desktop** | Native Rust desktop shell (egui/eframe): wallpapers, accent colours, shortcuts, taskbar, Start menu, quick settings, Wi-Fi/Ethernet panel, context menu | `rust-os/crates/infinity-desktop` |
-| **Infinity Terminal** | Real compositor-managed Wayland window with tabs, a real PTY (`xterm-256color`), copy/paste, snap/maximize/Alt+Tab | `rust-os/crates/infinity-desktop` + vendored `egui_term` |
+| **Infinity Terminal** | Real compositor-managed Wayland window with tabs, a real PTY (`xterm-256color`), copy/paste, snap/maximize/Alt+Tab, green "pro Linux" palette and prompt `user@Infinitylinux` | `rust-os/crates/infinity-desktop` + vendored `egui_term` |
 | **Infinity File Manager** | Modern two-pane file manager (Rust + Slint) | [zawarbaigofficial/Infinity-File-Manager](https://github.com/zawarbaigofficial/Infinity-File-Manager) |
 | **Brave Browser** | Default web browser | [brave/brave-browser](https://github.com/brave/brave-browser) |
 | **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage. Opens in a window with `Ctrl+Shift+Esc` and auto-updates from its GitHub releases | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
 | **Infinity Settings** | Real settings app: system, themes/icons/cursors/accent with live system-wide sync, collapsible sidebar, network, devices, apps, accounts, time/language, keyboard, mouse/touchpad, privacy, firewall and Ubuntu updates | `rust-os/crates/infinity-control` |
 | **Software** | Ubuntu's GNOME Software center for `.deb` (APT/PackageKit), Flatpak (Flathub) and Snap packages | `gnome-software` (Ubuntu package) |
 | **Infinity Notepad** | Lightweight default text editor with GitHub release auto-update | [zawarbaigofficial/InfinityNotepad](https://github.com/zawarbaigofficial/InfinityNotepad) |
-| **Screenshot** | Wayland screen capture with `grim` to `/home/live/Pictures` (Print key or desktop menu) | `grim` + `desktop/infinity-screenshot.sh` |
+| **Screenshot** | Wayland screen capture with `grim` to `Pictures` in your home folder (Print key or desktop menu) | `grim` + `desktop/infinity-screenshot.sh` |
 | **NetworkManager** | Real Wi-Fi/Ethernet connections from Ubuntu 26.04 LTS, used by the desktop panel and Settings | Ubuntu package |
+| **Install Infinity OS** | Disk installer (language, keyboard, timezone, hostname, user, password, sudo, partitioning with automatic mode or cfdisk, GRUB UEFI/BIOS) | `rust-os/desktop/infinity-install.sh` |
 | **infinity-init** | PID 1 init (mounts, zram, coldplug, session) | Infinity OS crate |
 | **udev-rs** | Plug-and-play driver probe from `sysfs` | Infinity OS crate |
 
@@ -43,10 +44,10 @@ screenshots and power. Display scaling (`ui_scale`, 75-200%) is in Settings →
 Mouse & touchpad. XWayland is enabled so Wine and other X11 apps run on the
 Wayland session. The bootloader is Limine, hybrid UEFI and BIOS.
 
-## Download Infinity-OS 1.0 Beta
+## Download Infinity-OS 1.0 Beta 2
 
-1. Open the **Releases** page and download **Infinity-OS 1.0 Beta**:
-   `infinity-os-1.0.0-beta-x86_64-live.iso` plus its `.sha256` checksum.
+1. Open the **Releases** page and download **Infinity-OS 1.0 Beta 2**:
+   `infinity-os-1.0.0-beta.2-x86_64-live.iso` plus its `.sha256` checksum.
 2. Every passing build also keeps the ISO as a workflow artifact. Open the
    **Actions** tab, pick the newest **Build Infinity OS live ISO** run and
    download `infinity-os-live-iso` (30 days) or
@@ -63,11 +64,29 @@ headless QEMU boot test. The run shows the live boot lines (`live image found`,
 
 ```bash
 lsblk                                  # find your USB device, e.g. /dev/sdb
-sudo dd if=infinity-os-1.0.0-beta-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
+sudo dd if=infinity-os-1.0.0-beta.2-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
 Boot the laptop from the stick with its boot menu key (F12, F11, F9 or Esc).
 The live system keeps every change in RAM; the stick is never written.
+Ventoy works too: copy the ISO file to the Ventoy data partition and pick it
+in the Ventoy menu.
+
+## Install Infinity OS on a disk
+
+The desktop has an **Install Infinity OS** icon (also in the Start menu). It
+opens Infinity Terminal and starts the installer. You can also run
+`sudo infinity-install` in any terminal.
+
+The installer sets the language, keyboard, timezone, computer name (default
+`Infinitylinux`), user name, password and sudo access. It partitions the disk
+automatically (EFI system partition + 2 GB swap + ext4 root, or a BIOS boot
+partition on BIOS systems) or lets you partition manually with `cfdisk`. It
+copies the clean live system, installs GRUB for UEFI (with the removable
+`EFI/BOOT/BOOTX64.EFI` fallback) or BIOS, and creates the initramfs.
+
+After installation the computer boots from the disk, and the terminal prompt is
+`<user>@Infinitylinux`.
 
 ## Build the ISO yourself (Ubuntu 24.04 or newer)
 
@@ -113,7 +132,7 @@ Debian package into `build/apps`. Useful settings: `ISO_NAME`, `DISTRO_SUITE`,
 ```bash
 qemu-system-x86_64 -enable-kvm -m 4G -smp 4 \
   -bios /usr/share/ovmf/OVMF.fd \
-  -cdrom infinity-os-1.0.0-beta-x86_64-live.iso
+  -cdrom infinity-os-1.0.0-beta.2-x86_64-live.iso
 ```
 
 ## Repository layout

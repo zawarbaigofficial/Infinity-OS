@@ -20,6 +20,15 @@ extern "C" {
     fn tzset();
 }
 
+/// Name of the user that owns this desktop session (live or installed).
+fn current_user() -> String {
+    std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .ok()
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| "live".to_string())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     System,
@@ -310,7 +319,7 @@ impl SettingsApp {
             Ok(_) => {
                 self.config = cfg;
                 self.status = "Settings saved".to_string();
-                let _ = write_file(
+                let _ = write_system_file(
                     "/etc/infinity/privacy.conf",
                     &format!(
                         "camera={}\nmicrophone={}\nlocation={}\n",
@@ -433,19 +442,26 @@ impl SettingsApp {
             return;
         }
         let _ = fs::remove_file("/etc/localtime");
-        match std::os::unix::fs::symlink(&zone, "/etc/localtime") {
-            Ok(_) => {
-                let _ = write_file("/etc/timezone", &format!("{}\n", self.timezone));
-                if let Ok(tz) = std::ffi::CString::new(self.timezone.as_str()) {
-                    unsafe {
-                        libc::setenv(b"TZ".as_ptr() as *const i8, tz.as_ptr(), 1);
-                        tzset();
-                    }
+        let mut linked = std::os::unix::fs::symlink(&zone, "/etc/localtime").is_ok();
+        if !linked {
+            linked = Command::new("sudo")
+                .args(["-n", "ln", "-sf", zone.as_str(), "/etc/localtime"])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+        }
+        if linked {
+            let _ = write_system_file("/etc/timezone", &format!("{}\n", self.timezone));
+            if let Ok(tz) = std::ffi::CString::new(self.timezone.as_str()) {
+                unsafe {
+                    libc::setenv(b"TZ".as_ptr() as *const i8, tz.as_ptr(), 1);
+                    tzset();
                 }
-                self.save_config();
-                self.status = format!("Timezone set to {}", self.timezone);
             }
-            Err(e) => self.status = format!("Could not set timezone: {e}"),
+            self.save_config();
+            self.status = format!("Timezone set to {}", self.timezone);
+        } else {
+            self.status = "Could not set timezone (needs root or passwordless sudo)".to_string();
         }
     }
 
@@ -457,7 +473,7 @@ impl SettingsApp {
             self.layout, self.cursor_size
         );
         let _ = write_file(&env_path, &content);
-        let _ = write_file(
+        let _ = write_system_file(
             "/etc/default/keyboard",
             &format!(
                 "XKBMODEL=\"pc105\"\nXKBLAYOUT=\"{}\"\nXKBVARIANT=\"\"\nXKBOPTIONS=\"\"\n",
@@ -492,11 +508,11 @@ impl SettingsApp {
             return;
         }
         self.hostname = name.clone();
-        let _ = write_file("/etc/hostname", &format!("{name}\n"));
-        let _ = write_file("/proc/sys/kernel/hostname", &format!("{name}\n"));
-        let _ = Command::new("hostname").arg(&name).status();
-        let hosts = format!("127.0.0.1 localhost {name}\n::1 localhost ip6-localhost ip6-loopback\n");
-        let _ = write_file("/etc/hosts", &hosts);
+        let _ = write_system_file("/etc/hostname", &format!("{name}\n"));
+        let _ = write_system_file("/proc/sys/kernel/hostname", &format!("{name}\n"));
+        let _ = Command::new("sudo").args(["-n", "hostname", name.as_str()]).status();
+        let hosts = format!("127.0.0.1 localhost\n127.0.1.1 {name}\n::1 localhost ip6-localhost ip6-loopback\n");
+        let _ = write_system_file("/etc/hosts", &hosts);
         self.status = format!("Computer name set to {name}");
     }
 
@@ -505,8 +521,10 @@ impl SettingsApp {
             self.status = "Use at least 4 characters".to_string();
             return;
         }
-        let input = format!("live:{}\n", self.password);
-        let ok = Command::new("chpasswd")
+        let user = current_user();
+        let input = format!("{user}:{}\n", self.password);
+        let ok = Command::new("sudo")
+            .args(["-n", "chpasswd"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -521,7 +539,7 @@ impl SettingsApp {
             .unwrap_or(false);
         if ok {
             self.password.clear();
-            self.status = "Password for 'live' changed".to_string();
+            self.status = format!("Password for '{user}' changed");
         } else {
             self.status = "Could not change password".to_string();
         }
@@ -710,7 +728,7 @@ impl SettingsApp {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.image_path)
                         .desired_width(420.0)
-                        .hint_text("/home/live/Pictures/wallpaper.png"),
+                        .hint_text("Pictures/wallpaper.png"),
                 );
                 if primary_button(ui, "Use image", true) {
                     let path = self.image_path.trim().to_string();
@@ -873,7 +891,8 @@ impl SettingsApp {
                 }
                 if button(ui, "Save Wi-Fi report") {
                     self.start_job("Collecting Wi-Fi diagnostics...", || {
-                        cmd_output("infinity-wifi-report", &["/home/live/wifi-report.txt"])
+                        let report = format!("{}/wifi-report.txt", home_dir().display());
+                        cmd_output("infinity-wifi-report", &[report.as_str()])
                     });
                 }
             });
@@ -884,7 +903,7 @@ impl SettingsApp {
                     .size(12.0),
             );
             ui.label(
-                RichText::new("If Wi-Fi fails, Save Wi-Fi report writes driver, firmware, rfkill and NetworkManager logs to /home/live/wifi-report.txt.")
+                RichText::new(format!("If Wi-Fi fails, Save Wi-Fi report writes driver, firmware, rfkill and NetworkManager logs to {}/wifi-report.txt.", home_dir().display()))
                     .color(TEXT_DIM)
                     .size(11.5),
             );
@@ -950,13 +969,14 @@ impl SettingsApp {
     }
 
     fn draw_accounts(&mut self, ui: &mut egui::Ui) {
-        section_title(ui, "Accounts", "Local live user account");
-        card(ui, "live", |ui| {
-            let groups = cmd_output("id", &["live"]);
-            ui.label("Account name: live");
+        let user = current_user();
+        section_title(ui, "Accounts", "Local user account");
+        card(ui, &user, |ui| {
+            let groups = cmd_output("id", &[user.as_str()]);
+            ui.label(format!("Account name: {user}"));
             ui.label(format!("Groups: {}", groups));
             ui.label(format!("Home folder: {}", home_dir().display()));
-            ui.label("This is a live system. Files and settings live in RAM until you shut down.");
+            ui.label("On the live image files and settings are in RAM. After installing to a disk they are saved on the disk.");
         });
         card(ui, "Change password", |ui| {
             ui.horizontal(|ui| {
@@ -1017,7 +1037,7 @@ impl SettingsApp {
                         }
                     });
                 if primary_button(ui, "Apply", true) {
-                    let _ = write_file(
+                    let _ = write_system_file(
                         "/etc/default/locale",
                         &format!("LANG={}\n", self.language),
                     );
@@ -1116,7 +1136,7 @@ impl SettingsApp {
                 self.save_config();
             }
             ui.label(
-                RichText::new("The policy is saved to /etc/infinity/privacy.conf and /home/live/.config/infinity-desktop/settings.conf.")
+                RichText::new(format!("The policy is saved to /etc/infinity/privacy.conf and {}/.config/infinity-desktop/settings.conf.", home_dir().display()))
                     .size(11.5)
                     .color(TEXT_DIM),
             );
@@ -1127,7 +1147,7 @@ impl SettingsApp {
             if button(ui, "Clear recent files") {
                 let recent = format!("{}/.local/share/recently-used.xbel", home_dir().display());
                 let _ = fs::remove_file(&recent);
-                let _ = fs::remove_dir_all("/home/live/.cache/thumbnails");
+                let _ = fs::remove_dir_all(format!("{}/.cache/thumbnails", home_dir().display()));
                 self.status = "Recent files cleared".to_string();
             }
         });
@@ -1149,12 +1169,12 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 if primary_button(ui, "Enable firewall", !self.busy && !self.firewall_on) {
                     self.start_job("Enabling firewall...", || {
-                        cmd_output("ufw", &["--force", "enable"])
+                        cmd_output("sudo", &["-n", "ufw", "--force", "enable"])
                     });
                 }
                 if button(ui, "Disable") {
                     self.start_job("Disabling firewall...", || {
-                        cmd_output("ufw", &["disable"])
+                        cmd_output("sudo", &["-n", "ufw", "disable"])
                     });
                 }
                 if button(ui, "Refresh") {
@@ -1198,7 +1218,7 @@ impl SettingsApp {
 
     fn draw_about(&mut self, ui: &mut egui::Ui) {
         section_title(ui, "About Infinity OS", "A real Linux desktop built on Ubuntu 26.04 LTS");
-        card(ui, "Infinity OS 1.5", |ui| {
+        card(ui, "Infinity OS 1.0 Beta 2", |ui| {
             ui.label("Desktop: Infinity Desktop (native Rust + egui on Wayland/labwc)");
             ui.label(format!("Base: {}", os_pretty_name()));
             ui.label(format!("Kernel: {}", read_trim("/proc/sys/kernel/osrelease")));

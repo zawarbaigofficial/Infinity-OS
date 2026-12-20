@@ -1,11 +1,13 @@
 #!/bin/sh
-# Infinity OS live desktop session.
+# Infinity OS desktop session.
 # Started by infinity-init as PID 1's child. Sets up the Wayland display stack,
 # D-Bus, NetworkManager, seatd and labwc (wlroots compositor). The native Rust
 # desktop shell (infinity-desktop) is started by labwc autostart.
+#
+# The compositor runs as the desktop user (live on the live image, or the user
+# created by the installer). Privileged services (NetworkManager, udev, D-Bus,
+# seatd) start first as root.
 
-export HOME=/home/live
-export XDG_RUNTIME_DIR=/run/user/1000
 export XDG_CURRENT_DESKTOP=infinity
 export XDG_SESSION_DESKTOP=infinity
 export XDG_SESSION_TYPE=wayland
@@ -18,23 +20,56 @@ export BROWSER=brave-browser
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export XDG_DATA_DIRS=/usr/local/share:/usr/share
 export XDG_CONFIG_DIRS=/etc/xdg
-# Wine / Windows apps
-export WINEPREFIX=/home/live/.wine
+export INFINITY_SESSION_LOG=1
 # Do NOT set WAYLAND_DISPLAY here: labwc must create the real DRM/Wayland
 # backend itself. It exports WAYLAND_DISPLAY to every app it starts.
 
-mkdir -p "$XDG_RUNTIME_DIR" /tmp/.X11-unix
-chmod 0700 "$XDG_RUNTIME_DIR"
-chmod 1777 /tmp/.X11-unix 2>/dev/null || true
-
-# Log to the console and also to ttyS0, so QEMU and CI see the desktop log.
 log() {
   echo "infinity-session: $*"
   echo "infinity-session: $*" >> /dev/ttyS0 2>/dev/null || true
 }
 
-# labwc and apps started from it also get serial logs for CI.
-export INFINITY_SESSION_LOG=1
+# The terminal prompt shows user@Infinitylinux.
+echo Infinitylinux > /proc/sys/kernel/hostname 2>/dev/null || true
+
+# Copy the desktop shell log to the serial port for CI and debugging. This
+# runs as root before the compositor drops to the desktop user.
+( touch /tmp/infinity-desktop.log 2>/dev/null; chmod 0666 /tmp/infinity-desktop.log 2>/dev/null; tail -n +1 -F /tmp/infinity-desktop.log 2>/dev/null | while IFS= read -r line; do echo "$line" >> /dev/ttyS0 2>/dev/null || true; done ) &
+
+# Desktop user: installer choice, then 'live' (live image), then the first
+# regular user account (uid 1000..59999), then root as a last resort.
+DESKTOP_USER=""
+if [ -r /etc/infinity/desktop-user ]; then
+  DESKTOP_USER="$(head -n1 /etc/infinity/desktop-user | tr -d ' \n')"
+fi
+if [ -z "$DESKTOP_USER" ] || ! id "$DESKTOP_USER" >/dev/null 2>&1; then
+  DESKTOP_USER=""
+  if id live >/dev/null 2>&1; then
+    DESKTOP_USER=live
+  else
+    DESKTOP_USER="$(awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /nologin|false/ {print $1; exit}' /etc/passwd 2>/dev/null)"
+  fi
+fi
+[ -n "$DESKTOP_USER" ] || DESKTOP_USER=root
+DESKTOP_HOME="$(awk -F: -v u="$DESKTOP_USER" '$1 == u {print $6; exit}' /etc/passwd 2>/dev/null)"
+[ -n "$DESKTOP_HOME" ] || DESKTOP_HOME=/home/live
+DESKTOP_UID="$(id -u "$DESKTOP_USER" 2>/dev/null || echo 0)"
+DESKTOP_GID="$(id -g "$DESKTOP_USER" 2>/dev/null || echo 0)"
+
+export HOME="$DESKTOP_HOME"
+export USER="$DESKTOP_USER"
+export LOGNAME="$DESKTOP_USER"
+export XDG_RUNTIME_DIR="/run/user/${DESKTOP_UID}"
+# Wine / Windows apps
+export WINEPREFIX="$DESKTOP_HOME/.wine"
+
+mkdir -p "$XDG_RUNTIME_DIR" /tmp/.X11-unix
+chmod 0700 "$XDG_RUNTIME_DIR"
+chmod 1777 /tmp/.X11-unix 2>/dev/null || true
+if [ "$DESKTOP_UID" != 0 ]; then
+  chown "$DESKTOP_UID:$DESKTOP_GID" "$XDG_RUNTIME_DIR" 2>/dev/null || true
+fi
+log "desktop user ${DESKTOP_USER} (uid ${DESKTOP_UID}), home ${DESKTOP_HOME}"
 
 # Keep XWayland enabled: labwc starts it when /usr/bin/Xwayland exists. Wine
 # and other X11 applications run through it on this Wayland session.
@@ -131,6 +166,11 @@ if command -v NetworkManager >/dev/null 2>&1; then
   sleep 2
   timeout 12 nmcli device wifi rescan >/dev/null 2>&1 || true
   log "NetworkManager started: $(nmcli -t -f STATE general 2>/dev/null | head -n1) radio=$(nmcli radio wifi 2>/dev/null) devices=$(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null | tr '\n' ';')"
+  log "wifi drivers: $(lsmod 2>/dev/null | grep -E 'cfg80211|mac80211|iwl|rtw|rtl|ath|mt76|brcm|mwifiex|rsi|wilc' | cut -d' ' -f1 | tr '\n' ' ')"
+  [ -d /sys/class/ieee80211 ] || log "warning: NetworkManager has no Wi-Fi phy; run infinity-wifi-report for details"
+else
+  log "warning: NetworkManager is missing"
+fi
 
 # PolicyKit and PackageKit: GNOME Software uses them to install and remove
 # .deb packages from APT without systemd. Both run on the system bus.
@@ -156,11 +196,6 @@ fi
 if command -v snap >/dev/null 2>&1; then
   log "snap client available ($(snap version 2>/dev/null | head -n1)); snapd needs systemd"
 fi
-  log "wifi drivers: $(lsmod 2>/dev/null | grep -E 'cfg80211|mac80211|iwl|rtw|rtl|ath|mt76|brcm|mwifiex|rsi|wilc' | cut -d' ' -f1 | tr '\n' ' ')"
-  [ -d /sys/class/ieee80211 ] || log "warning: NetworkManager has no Wi-Fi phy; run infinity-wifi-report for details"
-else
-  log "warning: NetworkManager is missing"
-fi
 
 # Keep the clock real: wait until NetworkManager reports a connection, then
 # sync from an internet time server. Runs in the background and keeps
@@ -179,12 +214,29 @@ if [ -x /usr/lib/infinity/time-sync ]; then
   ) &
 fi
 
-# seatd gives the compositor access to input and DRM devices.
+# seatd gives the compositor access to input and DRM devices for a non-root
+# user. The socket is group-owned by 'video'; the desktop user is in video.
+SEAT_OK=0
 if command -v seatd >/dev/null 2>&1; then
+  rm -f /run/seatd.sock
   seatd -g video >/run/seatd.log 2>&1 &
-  export LIBSEAT_BACKEND=seatd
-  export SEATD_SOCK=/run/seatd.sock
-else
+  i=0
+  while [ "$i" -lt 30 ]; do
+    [ -S /run/seatd.sock ] && break
+    i=$((i + 1))
+    sleep 0.1
+  done
+  if [ -S /run/seatd.sock ]; then
+    SEAT_OK=1
+    export LIBSEAT_BACKEND=seatd
+    export SEATD_SOCK=/run/seatd.sock
+    chmod 0660 /run/seatd.sock 2>/dev/null || true
+    log "seatd ready ($(cat /run/seatd.log 2>/dev/null | tr '\n' ' '))"
+  else
+    log "warning: seatd socket missing: $(cat /run/seatd.log 2>/dev/null | tr '\n' ' ')"
+  fi
+fi
+if [ "$SEAT_OK" != 1 ]; then
   export LIBSEAT_BACKEND=noop
 fi
 
@@ -193,37 +245,63 @@ if [ ! -d /usr/share/X11/xkb ]; then
   log "warning: /usr/share/X11/xkb is missing"
 fi
 
-# Renderer: the pixman software renderer works on every GPU, including
-# machines where EGL cannot create a context. Only use the GL renderer when
-# the kernel command line asks for it with infinity.gl=1.
+# Renderer: the pixman software renderer works on every GPU, including old
+# Intel laptops where EGL cannot create a context. With pixman, Xwayland
+# must not try GLAMOR/GBM either; doing so crashed Xwayland on such laptops.
+# infinity.gl=1 asks for the GL renderer (on the kernel command line).
 CMDLINE="$(cat /proc/cmdline 2>/dev/null || true)"
+export WLR_RENDERER_ALLOW_SOFTWARE=1
+export LIBGL_ALWAYS_SOFTWARE=1
+export WLR_NO_HARDWARE_CURSORS=1
 if echo " ${CMDLINE} " | grep -qE ' infinity\.gl=1 '; then
-  export WLR_RENDERER_ALLOW_SOFTWARE=1
+  unset WLR_RENDERER
+  unset XWAYLAND_NO_GLAMOR
   log "using GL rendering (infinity.gl=1)"
 else
   export WLR_RENDERER=pixman
-  export LIBGL_ALWAYS_SOFTWARE=1
-  export WLR_RENDERER_ALLOW_SOFTWARE=1
-  log "using software rendering (pixman)"
+  export XWAYLAND_NO_GLAMOR=1
+  if echo " ${CMDLINE} " | grep -qE ' infinity\.softgpu=1 '; then
+    log "using software rendering (safe GPU mode)"
+  else
+    log "using software rendering (pixman)"
+  fi
 fi
 
-if ! id live >/dev/null 2>&1; then
-  log "user live is missing, staying as root"
+# Run a command as the desktop user. setpriv keeps the exported environment;
+# when it is missing or the user is root, run directly.
+RUN_AS_USER=0
+if [ "$DESKTOP_UID" != 0 ] && command -v setpriv >/dev/null 2>&1; then
+  RUN_AS_USER=1
+  log "running the desktop as ${DESKTOP_USER} (setpriv)"
+elif [ "$DESKTOP_UID" != 0 ]; then
+  log "warning: setpriv is missing; desktop stays as root"
 fi
 
-# Launch one compositor command and restart it if it exits. The status is
-# logged so the serial console (and CI) can see whether the desktop is up.
+start_compositor_cmd() {
+  if [ "$RUN_AS_USER" = 1 ]; then
+    setpriv --reuid="$DESKTOP_UID" --regid="$DESKTOP_GID" --init-groups "$@"
+  else
+    "$@"
+  fi
+}
+
+# Launch the compositor in its own session (setsid keeps it away from the
+# console terminal signals), log its full output, and restart it if it exits.
+# Two quick exits in a row return 1 so the caller can fall back to cage.
 run_compositor() {
-  local name="$1"
+  name="$1"
   shift
-  local pid rc
+  fails=0
   while :; do
     log "starting ${name} desktop"
-    # Capture the compositor output and exit status; on exit send its log to
-    # the console and the serial port (CI).
     logfile="/tmp/infinity-${name}.log"
     : > "$logfile"
-    "$@" >> "$logfile" 2>&1 &
+    started="$(date +%s)"
+    if command -v setsid >/dev/null 2>&1; then
+      start_compositor_cmd setsid -w "$@" >> "$logfile" 2>&1 < /dev/null &
+    else
+      start_compositor_cmd "$@" >> "$logfile" 2>&1 < /dev/null &
+    fi
     pid=$!
     sleep 5
     if kill -0 "$pid" 2>/dev/null; then
@@ -231,20 +309,30 @@ run_compositor() {
     fi
     wait "$pid"
     rc=$?
+    elapsed=$(( $(date +%s) - started ))
     while IFS= read -r line; do log "${name}: $line"; done < "$logfile"
-    log "${name} exited with status ${rc}; restarting in 1 s"
-    sleep 1
+    if [ "$elapsed" -lt 15 ]; then
+      fails=$((fails + 1))
+    else
+      fails=0
+    fi
+    if [ "$fails" -ge 2 ]; then
+      log "${name} exited with status ${rc} after ${elapsed}s (quick exit ${fails}/2)"
+      return 1
+    fi
+    log "${name} exited with status ${rc} after ${elapsed}s; restarting in 2 s"
+    sleep 2
   done
 }
 
 if command -v labwc >/dev/null 2>&1; then
-  run_compositor labwc labwc
+  log "labwc: $(labwc -v 2>/dev/null | head -n1)"
+  run_compositor labwc labwc || true
 fi
 
-
-log "labwc not found, falling back to cage + infinity-desktop"
+log "labwc unavailable or unstable, falling back to cage + infinity-desktop"
 if command -v cage >/dev/null 2>&1; then
-  run_compositor cage cage -s -- infinity-desktop
+  run_compositor cage cage -s -- infinity-desktop || true
 fi
 
 log "no compositor available; leaving a shell on the console"

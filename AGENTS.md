@@ -42,7 +42,7 @@ straight into a native Rust desktop on Wayland (labwc), on top of an Ubuntu
 | `rust-os/crates/infinity-control/` | `infinity-settings` binary (Infinity Store was removed; Software is GNOME Software) |
 | `rust-os/crates/infinity-init/` | PID 1 init for the live system |
 | `rust-os/crates/udev-rs/` | Hardware/udev probe |
-| `rust-os/desktop/` | Live session script (`infinity-session.sh`), labwc config (`labwc/rc.xml`), `infinity-screenshot.sh`, `time-sync.sh` |
+| `rust-os/desktop/` | Live session script (`infinity-session.sh`), disk installer (`infinity-install.sh`), labwc config (`labwc/rc.xml`), `infinity-screenshot.sh`, `time-sync.sh` |
 | `rust-os/boot/` | Limine config and live boot init |
 | `rust-os/crates/infinity-desktop/assets/` | App icon PNG files |
 | `rust-os/scripts/fetch-upstream-apps.sh` | Fetches Infinity Task Manager, Infinity File Manager and Brave |
@@ -80,8 +80,9 @@ python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/
   It reads the root `RELEASE` file (`tag=`, `name=`, `notes=`, `prerelease=`);
   change that file for the next version. The workflow has no `v*` tag trigger,
   because the job creates the tag itself.
-- Version `1.0.0-beta` is the public name **Infinity-OS 1.0 Beta**. Keep the
-  workspace version, `infinity-init` banner and default `ISO_NAME` in step.
+- Version `1.0.0-beta.2` is the public name **Infinity-OS 1.0 Beta 2**
+  (replaces `v1.0.0-beta`). Keep the workspace version, `infinity-init` banner
+  and default `ISO_NAME` in step.
 - Files matching `**.md` do not trigger the ISO workflow.
 
 ## Hard-won rules

@@ -22,8 +22,13 @@ pub const TEXT_DIM: Color32 = Color32::from_rgb(0x9A, 0xA4, 0xB8);
 pub const ACCENT: Color32 = Color32::from_rgb(0x63, 0xE2, 0xFF);
 pub const ACCENT_BLUE: Color32 = Color32::from_rgb(0x3B, 0x82, 0xF6);
 
-pub const CONFIG_DIR: &str = "/home/live/.config/infinity-desktop";
-pub const CONFIG_FILE: &str = "/home/live/.config/infinity-desktop/settings.conf";
+pub fn config_dir() -> PathBuf {
+    home_dir().join(".config/infinity-desktop")
+}
+
+pub fn config_file() -> PathBuf {
+    config_dir().join("settings.conf")
+}
 
 pub fn home_dir() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/home/live".to_string());
@@ -141,7 +146,7 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
 
 pub fn read_config() -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    if let Ok(text) = fs::read_to_string(CONFIG_FILE) {
+    if let Ok(text) = fs::read_to_string(config_file()) {
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -156,7 +161,7 @@ pub fn read_config() -> BTreeMap<String, String> {
 }
 
 pub fn write_config(map: &BTreeMap<String, String>) -> Result<(), String> {
-    fs::create_dir_all(CONFIG_DIR).map_err(|e| e.to_string())?;
+    fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
     let mut text = String::from("# Infinity OS desktop settings\n");
     for (k, v) in map {
         text.push_str(k);
@@ -164,7 +169,7 @@ pub fn write_config(map: &BTreeMap<String, String>) -> Result<(), String> {
         text.push_str(v);
         text.push('\n');
     }
-    fs::write(CONFIG_FILE, text).map_err(|e| e.to_string())
+    fs::write(config_file(), text).map_err(|e| e.to_string())
 }
 
 pub fn config_value(map: &BTreeMap<String, String>, key: &str, default: &str) -> String {
@@ -196,6 +201,28 @@ pub fn cmd_output(program: &str, args: &[&str]) -> String {
         }
         Err(err) => format!("{program}: {err}"),
     }
+}
+
+/// Write a root-owned system file. Falls back to passwordless sudo when the
+/// desktop runs as a normal user (live image and installed system).
+pub fn write_system_file(path: &str, text: &str) -> bool {
+    if fs::write(path, text).is_ok() {
+        return true;
+    }
+    Command::new("sudo")
+        .args(["-n", "tee", "--", path])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .and_then(|mut child| {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            child.wait()
+        })
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 pub fn shell(script: &str) -> String {

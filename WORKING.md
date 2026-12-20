@@ -27,67 +27,140 @@ Rules:
 
 ## Current state
 
-- **Version:** `1.0.0-beta` (Infinity-OS 1.0 Beta). ISO name pattern
-  `infinity-os-1.0.0-beta-x86_64-live.iso`.
+- **Version:** `1.0.0-beta.2` (Infinity-OS 1.0 Beta 2). ISO name pattern
+  `infinity-os-1.0.0-beta.2-x86_64-live.iso`.
 - **Base:** Ubuntu 26.04 LTS (`resolute`) root file system, APT sources for
   `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`.
 - **Desktop:** labwc (Wayland) with XWayland, `infinity-desktop` in egui/eframe
-  0.29, Limine hybrid UEFI + BIOS boot, pinned mainline kernel `7.3.9`.
+  0.29 on top of labwc, Limine hybrid UEFI + BIOS boot, pinned mainline kernel
+  `7.3.9`. The desktop runs as the desktop user via `setpriv` (services start
+  as root first).
 - **Last passing workflow:** run 45 (`7b2c770`), QEMU boot test passed and the
-  release job published **Infinity-OS 1.0 Beta**
-  (`v1.0.0-beta`, prerelease) with the ISO and `.sha256`.
+  release job published **Infinity-OS 1.0 Beta** (`v1.0.0-beta`, prerelease).
+  That release is replaced by the next main build (Beta 2).
   URL: https://github.com/zawarbaigofficial/Infinity-OS/releases/tag/v1.0.0-beta
-  Artifacts: `infinity-os-live-iso` and `infinity-os-live-iso-main-43`
-  (about 1.22 GB each).
-  URL: https://github.com/zawarbaigofficial/Infinity-OS/actions/runs/50264781809
-- **Desktop apps:** Infinity Desktop, Infinity Terminal, Infinity Notepad,
-  Infinity Settings, GNOME Software (APT/Flatpak/Snap), Infinity Task Manager,
-  Infinity File Manager, Brave Browser, Screenshot (`grim`), NetworkManager.
-  Infinity Store is removed.
+- **Desktop apps:** Infinity Desktop, Infinity Terminal (green palette, prompt
+  `user@Infinitylinux`), Infinity Notepad, Infinity Settings, GNOME Software
+  (APT/Flatpak/Snap), Infinity Task Manager, Infinity File Manager, Brave
+  Browser, Screenshot (`grim`), NetworkManager, **Install Infinity OS** disk
+  installer (`infinity-install`, TUI with whiptail). Infinity Store is removed.
+- **Installer:** desktop icon opens Infinity Terminal and runs
+  `infinity-install`: language, keyboard, timezone, hostname (default
+  `Infinitylinux`), user name, password, sudo, automatic partitioning or manual
+  `cfdisk` partitioning, copy of the clean squashfs root (`/mnt/live-ro`),
+  GRUB UEFI (normal + removable `EFI/BOOT/BOOTX64.EFI`) or BIOS, initramfs via
+  `initramfs-tools`, `/etc/fstab`.
+- **Workflow release job:** now deletes older releases/tags and creates the
+  release from `RELEASE` again (so Beta 2 replaces `v1.0.0-beta`).
 - **Implementation status:**
   - Ubuntu 26.04 APT: done; works in terminal (`sudo apt update/upgrade/install`)
-    and in Infinity Store.
+    and in GNOME Software.
   - Network panel: real `nmcli` scan/connect/enable radio. Ethernet connected in
-    QEMU run 41/42 (`ens3`). Wi-Fi hardware not tested.
+    QEMU run 41/42 (`ens3`). Wi-Fi hardware not tested; Intel firmware copy now
+    decompresses `.zst` firmware.
   - Battery, timezone clock, HTTPS time sync: implemented, not viewed on a real
     laptop.
   - Infinity Settings (System, Personalization, Network, Devices, Apps,
     Accounts, Time & Language, Keyboard, Mouse & Touchpad, Privacy, Firewall &
     Updates, About): implemented, not viewed on a display.
-  - Infinity Store (featured apps, APT search, install/remove, updates): own
-    code compiled and runs in live image; install flow not tested in QEMU.
   - Wallpaper presets, custom wallpaper, accent colours, desktop icons, desktop
     right-click menu, screenshots: implemented, not viewed on a display.
-  - Labwc window rules for Task Manager, File Manager, Settings and Store:
-    configured, not visually verified.
-  - Wayland session and XWayland for Wine: done. Waydroid is not preinstalled
-    because it needs a binder-enabled kernel.
+  - Labwc window rules for Task Manager, File Manager, Settings, Notepad and
+    Software: configured, not visually verified.
+  - Wayland session and XWayland for Wine: done. Xwayland runs without GLAMOR
+    in software mode. Waydroid is not preinstalled (needs a binder kernel).
   - Real terminal window (`infinity-terminal`), four workspaces, quick settings
-    panel, Wi-Fi report command and UI scaling: added in `e19dc6e`; compiled and
-    live ISO boots in QEMU, but UI not visually reviewed yet.
+    panel, Wi-Fi report command and UI scaling: added in `e19dc6e`.
+  - Taskbar window list, icon drag reorder, Infinity Notepad, GNOME Software,
+    Zorin themes, live theme sync, collapsible Settings: added in `af4eb63`.
+  - Disk installer and installer desktop icon: added in Beta 2; not run on
+    real hardware yet.
 
 ## Known issues and unverified items
 
-1. No UI screenshot or manual visual review yet for Settings, Store, new icons,
-   context menu, wallpaper/accent changes, or window rules.
+1. No UI screenshot or manual visual review yet for Settings, Software, new
+   icons, context menu, wallpaper/accent changes, or window rules.
 2. Wi-Fi scanning and connecting were not tested on a real Wi-Fi adapter.
 3. Battery reading and clock/timezone display were not tested on laptop
    hardware.
-4. Screenshot output and Store package installs were not tested in the live
+4. Screenshot output and Software package installs were not tested in the live
    system.
-5. `README.md` still shows an older ISO name (`1.4`) in some examples and says
-   build host Ubuntu 24.04+; check before editing docs.
+5. The disk installer (automatic and manual partitioning, GRUB UEFI/BIOS,
+   initramfs) was not run on real hardware; only shell syntax was checked
+   locally.
 6. Waydroid requires a binder-enabled kernel; not included.
+7. Snap packages need systemd; the live session uses `infinity-init` + labwc.
 
 ## Suggested next tasks
 
-- Boot the run 42 ISO on a real laptop. Check Wi-Fi connect, battery, clock,
-  Settings, Store, screenshots and taskbar windows.
-- Fix any issues found, then update this log.
-- Optionally add a binder-enabled kernel variant for Waydroid (large change; do
-  not replace the default pinned kernel without agreement).
+- Boot the Beta 2 ISO on the Dell laptop from Ventoy and check the desktop,
+  Xwayland, Intel Wi-Fi firmware (`iwlwifi`), touchpad and terminal prompt.
+- Run **Install Infinity OS** on a spare disk (or QEMU with a raw disk) and
+  check UEFI and BIOS boot, login password, sudo and the desktop after reboot.
+- Add binder-enabled kernel variant for Waydroid only with agreement.
 
 ## Work log
+
+### 2026-12-20 — Beta 2: fix laptop crash, Intel firmware, installer, green terminal
+- **Agent:** Codebuff / Buffy
+- **Commit:** `pending`
+- **Changed:**
+  - **Session/labwc crash fixes:** `rc.xml` `Alt+Print` -> `A-Print` (fixes the
+    rcxml "expect <keybind key=>" errors and "Invalid keybind"). Session
+    launches labwc with `setsid -w` in its own session, logs full output,
+    restarts it, and after two quick exits falls back to cage. Xwayland runs
+    with `XWAYLAND_NO_GLAMOR=1` and `WLR_NO_HARDWARE_CURSORS=1` in software
+    mode; `infinity.softgpu=1` and `infinity.gl=1` are handled. The "safe GPU"
+    Limine entry no longer uses `nomodeset`. The session script also moved
+    polkitd/packagekitd/Flatpak/snap out of the NetworkManager `if` block.
+  - **Desktop user:** session detects the desktop user (`/etc/infinity/desktop-user`,
+    then `live`, then the first uid 1000+ user), chowns `XDG_RUNTIME_DIR`, and
+    starts labwc/cage with `setpriv --reuid --regid --init-groups`. seatd is
+    started on `/run/seatd.sock` (group video). A root tail pump copies
+    `/tmp/infinity-desktop.log` to ttyS0 so CI still sees desktop logs.
+  - **Wi-Fi firmware:** `install_firmware` now decompresses `.zst`/`.xz`/`.gz`
+    firmware to plain names and matches compressed variants (fixes
+    iwlwifi-8265 "no suitable firmware found").
+  - **Green terminal:** terminal palette has a green foreground/background tint;
+    `/etc/profile.d/infinity-shell.sh` sets a green `\u@Infinitylinux` prompt,
+    green LS_COLORS and aliases; hostname is `Infinitylinux`.
+  - **Home paths:** Rust desktop/settings use `$HOME` instead of `/home/live`;
+    screenshot and Wi-Fi report scripts use `$HOME`.
+  - **Installer:** new `rust-os/desktop/infinity-install.sh` (whiptail TUI:
+    language, keyboard, timezone, hostname, user, password, sudo, automatic or
+    cfdisk partitioning, copy from `/mnt/live-ro`, fstab, GRUB UEFI/BIOS,
+    initramfs). New desktop/start-menu app "Install Infinity OS" with a drawn
+    green icon. Initramfs binds the squashfs lower layer to `/mnt/live-ro`.
+    Rootfs packages added: whiptail, rsync, locales, gdisk, parted, dosfstools,
+    fdisk, efibootmgr, initramfs-tools, grub packages, shim-signed.
+  - **Release:** version `1.0.0-beta.2`, tag `v1.0.0-beta.2`, name
+    "Infinity-OS 1.0 Beta 2"; workflow release job now deletes older
+    releases/tags and recreates the release. New
+    `docs/RELEASE-NOTES-1.0-BETA-2.md`. Corrected stale Current state lines
+    (Store references, run 42/43 artifact, old README ISO name).
+- **Files:** `rust-os/desktop/infinity-session.sh`,
+  `rust-os/desktop/infinity-install.sh` (new),
+  `rust-os/desktop/infinity-screenshot.sh`,
+  `rust-os/desktop/infinity-wifi-report.sh`,
+  `rust-os/desktop/labwc/rc.xml`, `rust-os/boot/initramfs-init.sh`,
+  `rust-os/boot/limine.conf`, `build-live-iso.sh`,
+  `.github/workflows/build-live-iso.yml`, `RELEASE`,
+  `rust-os/Cargo.toml`, `rust-os/Cargo.lock`,
+  `rust-os/crates/infinity-init/src/main.rs`,
+  `rust-os/crates/infinity-desktop/src/main.rs`,
+  `rust-os/crates/infinity-desktop/src/system.rs`,
+  `rust-os/crates/infinity-desktop/src/terminal.rs`,
+  `rust-os/crates/infinity-control/src/lib.rs`,
+  `rust-os/crates/infinity-control/src/settings.rs`, `README.md`, `AGENTS.md`,
+  `docs/RELEASE-NOTES-1.0-BETA-2.md` (new), `WORKING.md`
+- **Checked:** `sh -n`/`bash -n` on the changed scripts, `rc.xml` XML parse,
+  `cargo check --workspace` passed locally.
+- **Not checked:** No real-hardware boot; installer, GRUB, partitioning,
+  auto-login desktop user, Xwayland without GLAMOR, Wi-Fi firmware and the
+  green terminal were not viewed at runtime. CI build/QEMU result pending.
+- **Next:** Read the new CI run logs (`ci-boot-log.txt` if it fails), fix any
+  build/boot error, then test the Beta 2 ISO on the laptop and run the
+  installer on a spare disk.
 
 ### 2026-12-20 — Infinity-OS 1.0 Beta GitHub release
 - **Agent:** Codebuff / Buffy

@@ -868,6 +868,13 @@ fn clamp_rect(rect: Rect, bounds: Rect) -> Rect {
 }
 
 fn default_shell() -> String {
+    // The installer starts Infinity Terminal with INFINITY_TERMINAL_SHELL so
+    // the first tab runs the installer instead of a login shell.
+    if let Ok(custom) = env::var("INFINITY_TERMINAL_SHELL") {
+        if !custom.is_empty() && Path::new(&custom).is_file() {
+            return custom;
+        }
+    }
     if let Ok(shell) = env::var("SHELL") {
         if Path::new(&shell).is_file() {
             return shell;
@@ -896,35 +903,37 @@ fn read_clipboard() -> Option<String> {
 }
 
 fn terminal_theme() -> TerminalTheme {
+    // Infinity Terminal "pro Linux" look: dark background and a green
+    // foreground, so every plain command output is green.
     let palette = ColorPalette {
-        foreground: String::from("#C0CAF5"),
-        background: String::from("#0D1017"),
-        black: String::from("#15161E"),
-        red: String::from("#F7768E"),
-        green: String::from("#9ECE6A"),
-        yellow: String::from("#E0AF68"),
-        blue: String::from("#7AA2F7"),
-        magenta: String::from("#BB9AF7"),
-        cyan: String::from("#7DCFFF"),
-        white: String::from("#A9B1D6"),
-        bright_black: String::from("#414868"),
-        bright_red: String::from("#F7768E"),
-        bright_green: String::from("#9ECE6A"),
-        bright_yellow: String::from("#E0AF68"),
-        bright_blue: String::from("#7AA2F7"),
-        bright_magenta: String::from("#BB9AF7"),
-        bright_cyan: String::from("#7DCFFF"),
-        bright_white: String::from("#C0CAF5"),
-        bright_foreground: Some(String::from("#C0CAF5")),
-        dim_foreground: String::from("#565F89"),
-        dim_black: String::from("#15161E"),
-        dim_red: String::from("#8B4254"),
-        dim_green: String::from("#5D7841"),
-        dim_yellow: String::from("#8A6C45"),
-        dim_blue: String::from("#4B6298"),
-        dim_magenta: String::from("#755F9B"),
-        dim_cyan: String::from("#4F819B"),
-        dim_white: String::from("#7A8198"),
+        foreground: String::from("#4DFF7C"),
+        background: String::from("#05120A"),
+        black: String::from("#0A1F12"),
+        red: String::from("#FF6B6B"),
+        green: String::from("#4DFF7C"),
+        yellow: String::from("#FFE066"),
+        blue: String::from("#6BCBFF"),
+        magenta: String::from("#C59BFF"),
+        cyan: String::from("#5CF2D6"),
+        white: String::from("#9BFFB8"),
+        bright_black: String::from("#2E7D4F"),
+        bright_red: String::from("#FF8A8A"),
+        bright_green: String::from("#7CFF9E"),
+        bright_yellow: String::from("#FFF29B"),
+        bright_blue: String::from("#9ADDFF"),
+        bright_magenta: String::from("#DCC0FF"),
+        bright_cyan: String::from("#9BFFEE"),
+        bright_white: String::from("#D2FFE0"),
+        bright_foreground: Some(String::from("#7CFF9E")),
+        dim_foreground: String::from("#3FAF63"),
+        dim_black: String::from("#0A1F12"),
+        dim_red: String::from("#9E4A4A"),
+        dim_green: String::from("#3FAF63"),
+        dim_yellow: String::from("#9E8A3A"),
+        dim_blue: String::from("#3F7F9E"),
+        dim_magenta: String::from("#7A5F9E"),
+        dim_cyan: String::from("#3F9E8E"),
+        dim_white: String::from("#6FAF84"),
     };
     TerminalTheme::new(Box::new(palette))
 }

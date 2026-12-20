@@ -11,7 +11,19 @@ extern "C" {
     fn tzset();
 }
 
-pub const CONFIG_FILE: &str = "/home/live/.config/infinity-desktop/settings.conf";
+/// Home folder of the desktop user (live: /home/live, installed: /home/<name>).
+pub fn home_dir() -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    if home.is_empty() || home == "/root" {
+        "/home/live".to_string()
+    } else {
+        home
+    }
+}
+
+pub fn config_file() -> String {
+    format!("{}/.config/infinity-desktop/settings.conf", home_dir())
+}
 
 #[derive(Clone)]
 pub struct DesktopPrefs {
@@ -51,7 +63,7 @@ impl Default for DesktopPrefs {
 
 pub fn load_prefs() -> DesktopPrefs {
     let mut map = BTreeMap::new();
-    if let Ok(text) = fs::read_to_string(CONFIG_FILE) {
+    if let Ok(text) = fs::read_to_string(config_file()) {
         for line in text.lines() {
             if let Some((k, v)) = line.split_once('=') {
                 map.insert(k.trim().to_string(), v.trim().to_string());

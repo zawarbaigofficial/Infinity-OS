@@ -241,7 +241,7 @@ jobs:
             echo "publish=true"
             echo "tag=${tag}"
             echo "name=${name}"
-            echo "notes=${notes:-docs/RELEASE-NOTES-1.0-BETA.md}"
+            echo "notes=${notes:-docs/RELEASE-NOTES-1.0-BETA-2.md}"
             echo "prerelease=${pre:-true}"
           } >> "$GITHUB_OUTPUT"
 
@@ -252,7 +252,7 @@ jobs:
           name: infinity-os-live-iso
           path: release-assets
 
-      - name: Create the release with the ISO and checksum
+      - name: Replace old releases and publish this beta
         if: steps.meta.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -263,10 +263,17 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh release-assets
+          # Remove every older release (and its tag), so only the new beta stays.
+          existing="$(gh release list --limit 100 --json tagName --jq '.[].tagName' || true)"
+          while IFS= read -r old; do
+            [ -n "${old}" ] || continue
+            echo "Deleting old release ${old}"
+            gh release delete "${old}" --yes --cleanup-tag \
+              || echo "::warning::could not delete old release ${old}"
+          done <<< "${existing}"
+          # If this exact tag already exists, recreate it with the new ISO.
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            echo "::notice::release ${TAG} already exists; leave it as it is"
-            gh release view "${TAG}" --json url,name,tagName,isPrerelease
-            exit 0
+            gh release delete "${TAG}" --yes --cleanup-tag || true
           fi
           flags=(--title "${NAME}" --notes-file "${NOTES}" --target main)
           if [ "${PRERELEASE}" = "true" ]; then

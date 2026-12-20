@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Infinity OS 1.0 Beta — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
+# Infinity OS 1.0 Beta 2 — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
 #
 # Builds a bootable UEFI + BIOS ISO in a few minutes instead of bootstrapping
 # and apt-installing a full Ubuntu system:
@@ -34,7 +34,7 @@ LIMINE_DIR="${BUILD_DIR}/limine"
 APPS_DIR="${APPS_DIR:-${BUILD_DIR}/apps}"
 DISTRO_SUITE="${DISTRO_SUITE:-resolute}"
 MIRROR="${MIRROR:-http://archive.ubuntu.com/ubuntu}"
-ISO_NAME="${ISO_NAME:-infinity-os-1.0.0-beta-x86_64-live.iso}"
+ISO_NAME="${ISO_NAME:-infinity-os-1.0.0-beta.2-x86_64-live.iso}"
 MAINLINE_KERNEL="${MAINLINE_KERNEL:-7.3.9}"
 KERNEL_BASE_URL="${KERNEL_BASE_URL:-https://kernel.ubuntu.com/mainline}"
 
@@ -104,8 +104,8 @@ bootstrap_rootfs() {
   # break DNS inside the live system. NetworkManager rewrites this file.
   rm -f "${ROOTFS}/etc/resolv.conf"
   printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "${ROOTFS}/etc/resolv.conf"
-  printf 'infinity-os\n' > "${ROOTFS}/etc/hostname"
-  printf '127.0.0.1 localhost infinity-os\n::1 localhost\n' > "${ROOTFS}/etc/hosts"
+  printf 'Infinitylinux\n' > "${ROOTFS}/etc/hostname"
+  printf '127.0.0.1 localhost\n127.0.1.1 Infinitylinux\n::1 localhost ip6-localhost ip6-loopback\n' > "${ROOTFS}/etc/hosts"
 
   write_apt_sources
 }
@@ -157,13 +157,16 @@ install_rootfs_packages() {
   chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
     apt-get install -y --no-install-recommends \
     sudo ufw grim xwayland network-manager wpasupplicant dbus wl-clipboard \
-    curl ca-certificates rfkill iw pciutils usbutils tzdata fonts-dejavu-core ||
+    curl ca-certificates rfkill iw pciutils usbutils tzdata fonts-dejavu-core \
+    whiptail rsync ||
     die "installing the Ubuntu runtime packages failed"
   # Software center and package backends. Install one by one so an optional
   # package that is missing from the archive cannot stop the ISO build.
   local pkg
   for pkg in gnome-software packagekit flatpak gnome-software-plugin-flatpak \
-    gnome-software-plugin-snap snapd polkitd; do
+    gnome-software-plugin-snap snapd polkitd locales gdisk parted dosfstools \
+    fdisk efibootmgr initramfs-tools grub-common grub2-common \
+    grub-efi-amd64-bin grub-pc-bin; do
     if ! chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
         apt-get install -y --no-install-recommends "${pkg}" >/dev/null 2>&1; then
       warn "optional package ${pkg} is not available in ${DISTRO_SUITE}; continuing"
@@ -467,20 +470,59 @@ install_host_kernel() {
 #      kernel modules (read with `modinfo -F firmware`). Pass 2 catches newer
 #      cards whose firmware path is not in the fixed list (rt2870.bin, mt7925,
 #      rsi, mwifiex, wl12xx, intel/Bluetooth, ...).
+# Put one firmware file into the rootfs under its plain name. Ubuntu ships
+# firmware compressed (.zst, .xz, .gz); the kernel driver asks for the plain
+# name (for example iwlwifi-8265-36.ucode), so compressed copies must be
+# decompressed or the driver reports "no suitable firmware found".
+copy_firmware_file() {
+  local src="$1" rel="$2" dest
+  dest="${ROOTFS}/lib/firmware/${rel}"
+  [ -e "${dest}" ] && return 0
+  [ -e "${src}" ] || return 0
+  mkdir -p "$(dirname "${dest}")"
+  case "${src}" in
+    *.zst)
+      if command -v zstd >/dev/null 2>&1 &&
+         zstd -d -q -f -o "${dest}" "${src}" 2>/dev/null; then
+        return 0
+      fi
+      ;;
+    *.xz)
+      if command -v xz >/dev/null 2>&1 && xz -dc "${src}" > "${dest}" 2>/dev/null; then
+        return 0
+      fi
+      ;;
+    *.gz)
+      if command -v gzip >/dev/null 2>&1 && gzip -dc "${src}" > "${dest}" 2>/dev/null; then
+        return 0
+      fi
+      ;;
+  esac
+  rm -f "${dest}"
+  cp -L "${src}" "${dest}" 2>/dev/null || true
+}
+
 install_firmware() {
   local fwroot="/lib/firmware"
   [ -d "${fwroot}" ] || fwroot="/usr/lib/firmware"
   mkdir -p "${ROOTFS}/lib/firmware"
-  local fw fwdir
+  local fw fwdir base
   for fwdir in iwlwifi-*.ucode iwlwifi*.ucode amdgpu i915 xe intel rtw88 rtw89 \
     ath10k ath11k ath12k ath6k ath9k_htc brcm mrvl qca qcom mediatek mt76 \
     rtlwifi rtl_nic rtl8188efw.bin rtl8192e* rtl8712u.bin rtl8762* rtl8821* \
     rt2870.bin rt3070.bin rt73.bin ar9170.fw zd1211* carl9170* rsi mwifiex* \
     wilc* wl1271-nvs.bin wl18xx-conf.bin wl1251* wl12xx* libertas ti-connectivity \
     regulatory.db regulatory.db.p7s; do
-    for fw in "${fwroot}"/${fwdir}; do
+    for fw in "${fwroot}"/${fwdir} \
+      "${fwroot}"/${fwdir}.zst "${fwroot}"/${fwdir}.xz "${fwroot}"/${fwdir}.gz; do
       [ -e "${fw}" ] || continue
-      cp -a "${fw}" "${ROOTFS}/lib/firmware/" 2>/dev/null || true
+      if [ -d "${fw}" ]; then
+        cp -a "${fw}" "${ROOTFS}/lib/firmware/" 2>/dev/null || true
+      else
+        base="$(basename "${fw}")"
+        base="${base%.zst}"; base="${base%.xz}"; base="${base%.gz}"
+        copy_firmware_file "${fw}" "${base}"
+      fi
     done
   done
 
@@ -494,19 +536,47 @@ install_firmware() {
         /*|*' '*) continue ;;
       esac
       [ -e "${ROOTFS}/lib/firmware/${modfw}" ] && continue
-      [ -e "${fwroot}/${modfw}" ] || continue
-      mkdir -p "$(dirname "${ROOTFS}/lib/firmware/${modfw}")"
-      cp -L "${fwroot}/${modfw}" "${ROOTFS}/lib/firmware/${modfw}" 2>/dev/null || true
+      for fw in "${fwroot}/${modfw}" "${fwroot}/${modfw}.zst" \
+        "${fwroot}/${modfw}.xz" "${fwroot}/${modfw}.gz"; do
+        [ -e "${fw}" ] || continue
+        copy_firmware_file "${fw}" "${modfw}"
+        break
+      done
     done < <(find "${modroot}/${version}" \
         \( -path '*/drivers/net/wireless/*' -o -path '*/drivers/net/usb/*' \
            -o -path '*/drivers/bluetooth/*' \) -name '*.ko*' -print0 2>/dev/null |
       xargs -0 -r -n1 modinfo -F firmware 2>/dev/null | sort -u)
   fi
 
-  local fw_count
+  # Decompress firmware files inside copied directories (intel/, mediatek/,
+  # rtw88/, ...). Plain files stay as they are.
+  local f
+  while IFS= read -r f; do
+    case "${f}" in *.tar.zst) continue ;; esac
+    if zstd -d -q -f -o "${f%.zst}" "${f}" 2>/dev/null; then
+      rm -f "${f}"
+    fi
+  done < <(find "${ROOTFS}/lib/firmware" -type f -name '*.zst' 2>/dev/null)
+  while IFS= read -r f; do
+    if xz -dc "${f}" > "${f%.xz}" 2>/dev/null; then
+      rm -f "${f}"
+    else
+      rm -f "${f%.xz}"
+    fi
+  done < <(find "${ROOTFS}/lib/firmware" -type f -name '*.xz' 2>/dev/null)
+  while IFS= read -r f; do
+    if gzip -dc "${f}" > "${f%.gz}" 2>/dev/null; then
+      rm -f "${f}"
+    else
+      rm -f "${f%.gz}"
+    fi
+  done < <(find "${ROOTFS}/lib/firmware" -type f -name '*.gz' 2>/dev/null)
+
+  local fw_count iwl_count
   fw_count="$(find "${ROOTFS}/lib/firmware" \( -type f -o -type l \) 2>/dev/null | wc -l)"
+  iwl_count="$(find "${ROOTFS}/lib/firmware" -maxdepth 1 -name 'iwlwifi-*' 2>/dev/null | wc -l)"
   [ "${fw_count}" -gt 0 ] || warn "no firmware files copied; Wi-Fi and GPU may not work"
-  log "firmware ready (${fw_count} files from ${fwroot})"
+  log "firmware ready (${fw_count} files from ${fwroot}, ${iwl_count} Intel Wi-Fi files)"
 }
 
 install_kernel() {
@@ -561,6 +631,32 @@ configure_rootfs() {
   mkdir -p "${home}/.config/labwc" "${home}/.config/infinity-desktop" \
     "${home}/.local/share/Trash/files" "${home}/.local/share/Trash/info" \
     "${home}/Desktop" "${home}/Documents" "${home}/Downloads" "${home}/Pictures"
+
+  # Green "pro Linux" terminal: prompt user@Infinitylinux, green colours.
+  mkdir -p "${ROOTFS}/etc/profile.d"
+  cat > "${ROOTFS}/etc/profile.d/infinity-shell.sh" <<'SHELLEOF'
+# Infinity OS shell look: green prompt and green file colours.
+if [ -n "${BASH_VERSION:-}" ]; then
+  _inf_g='\[\e[1;32m\]'
+  _inf_r='\[\e[0m\]'
+  PS1="${_inf_g}\\u@Infinitylinux${_inf_r}:${_inf_g}\\w${_inf_r}\\$ "
+  unset _inf_g _inf_r
+fi
+export LS_COLORS='di=01;32:ln=01;32:ex=01;32:so=01;32:pi=32:*.txt=32:*.md=32:*.conf=32:*.sh=32:*.rs=32:*.py=32:*.json=32:*.toml=32:*.tar=32:*.gz=32:*.zip=32'
+alias ls='ls --color=auto'
+alias grep='grep --color=auto'
+alias ll='ls -lah --color=auto'
+alias la='ls -A --color=auto'
+alias ip='ip -color=auto'
+SHELLEOF
+  chmod 0644 "${ROOTFS}/etc/profile.d/infinity-shell.sh"
+  cat > "${home}/.bashrc" <<'BASHEOF'
+if [ -f /etc/profile.d/infinity-shell.sh ]; then
+  . /etc/profile.d/infinity-shell.sh
+fi
+BASHEOF
+  printf '\nif [ -f /etc/profile.d/infinity-shell.sh ]; then . /etc/profile.d/infinity-shell.sh; fi\n' >> "${ROOTFS}/root/.bashrc"
+
   cp "${RUST_DIR}/desktop/labwc/rc.xml" "${home}/.config/labwc/rc.xml"
   # Infinity theme for labwc window decorations, menus and workspace switcher.
   mkdir -p "${ROOTFS}/usr/share/themes/Infinity/labwc"
@@ -614,7 +710,7 @@ gtk-font-name=DejaVu Sans 10
   mkdir -p "${ROOTFS}/etc/polkit-1/rules.d"
   cat > "${ROOTFS}/etc/polkit-1/rules.d/49-infinity-live.rules" <<'POLKITEOF'
 polkit.addRule(function(action, subject) {
-    if (subject.user == "live" &&
+    if ((subject.user == "live" || subject.isInGroup("sudo")) &&
         (action.id.indexOf("org.freedesktop.packagekit.") == 0 ||
          action.id.indexOf("org.freedesktop.flatpak.") == 0 ||
          action.id.indexOf("org.freedesktop.NetworkManager.") == 0 ||
@@ -710,6 +806,21 @@ EOF
   write_desktop_entry "Brave Browser" "Web browser" "brave-browser %U" "brave-browser"
   write_desktop_entry "Infinity Task Manager" "Task manager and performance monitor" "infinity-task-manager" "infinity-task-manager"
   write_desktop_entry "Settings" "System, display, network and privacy settings" "infinity-settings" "infinity-settings"
+  write_desktop_entry "Install Infinity OS" "Install Infinity OS to a disk (partitions, user, password, sudo)" "env INFINITY_TERMINAL_SHELL=/usr/bin/infinity-install infinity-terminal" "infinity-installer"
+  mkdir -p "${ROOTFS}/usr/share/icons/hicolor/scalable/apps"
+  cat > "${ROOTFS}/usr/share/icons/hicolor/scalable/apps/infinity-installer.svg" <<'SVGEOF'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="#08331b" stroke="#4dff7c" stroke-width="8"/>
+  <g stroke="#4dff7c" stroke-width="16" stroke-linecap="round" fill="none">
+    <path d="M128 52 v96"/>
+    <path d="M90 116 l38 38 38-38"/>
+    <path d="M64 176 h128"/>
+    <path d="M64 176 v24 h128 v-24"/>
+  </g>
+</svg>
+SVGEOF
+  sed -i 's/^Categories=.*/Categories=System;Settings;/' \
+    "${ROOTFS}/usr/share/applications/infinity-installer.desktop"
   # GNOME Software (Ubuntu's Software center) is installed by APT and ships its
   # own desktop entry (org.gnome.Software.desktop). No Infinity Store entry.
   write_desktop_entry "Screenshot" "Capture the screen" "infinity-screenshot" "infinity-screenshot"
@@ -801,6 +912,8 @@ install_apps() {
   install -Dm0755 "${RUST_DIR}/desktop/infinity-wifi-report.sh" \
     "${ROOTFS}/usr/bin/infinity-wifi-report"
   install -Dm0755 "${RUST_DIR}/desktop/infinity-session.sh" "${ROOTFS}/usr/bin/infinity-session"
+  # Disk installer (TUI, started from the desktop icon inside Infinity Terminal).
+  install -Dm0755 "${RUST_DIR}/desktop/infinity-install.sh" "${ROOTFS}/usr/bin/infinity-install"
 
   # Infinity Notepad — lightweight default text editor with GitHub auto-update.
   local np="${APPS_DIR}/infinity-notepad"

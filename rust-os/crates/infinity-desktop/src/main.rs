@@ -43,6 +43,7 @@ enum AppId {
     Monitor,
     Software,
     Settings,
+    Installer,
     Screenshot,
     Trash,
 }
@@ -58,6 +59,7 @@ enum IconKind {
     Monitor,
     Software,
     Settings,
+    Installer,
     Screenshot,
     Trash,
 }
@@ -125,6 +127,12 @@ const APPS: &[AppEntry] = &[
         icon: IconKind::Settings,
     },
     AppEntry {
+        id: AppId::Installer,
+        name: "Install Infinity OS",
+        subtitle: "Install to a disk: partitions, user, password, sudo",
+        icon: IconKind::Installer,
+    },
+    AppEntry {
         id: AppId::Screenshot,
         name: "Screenshot",
         subtitle: "Capture the screen to Pictures",
@@ -146,6 +154,7 @@ const DESKTOP_APPS: &[AppId] = &[
     AppId::Brave,
     AppId::Software,
     AppId::Settings,
+    AppId::Installer,
     AppId::Trash,
 ];
 
@@ -171,6 +180,7 @@ fn app_slug(id: AppId) -> &'static str {
         AppId::Monitor => "monitor",
         AppId::Software => "software",
         AppId::Settings => "settings",
+        AppId::Installer => "installer",
         AppId::Screenshot => "screenshot",
         AppId::Trash => "trash",
     }
@@ -180,11 +190,17 @@ fn app_from_slug(slug: &str) -> Option<AppId> {
     DESKTOP_APPS.iter().copied().find(|id| app_slug(*id) == slug)
 }
 
-const ICON_ORDER_FILE: &str = "/home/live/.config/infinity-desktop/desktop_order.conf";
+// Desktop icon order file lives in the desktop user's home folder.
+fn icon_order_file() -> String {
+    format!(
+        "{}/.config/infinity-desktop/desktop_order.conf",
+        system::home_dir()
+    )
+}
 
 fn load_icon_order() -> Vec<AppId> {
     let mut order = Vec::new();
-    if let Ok(text) = fs::read_to_string(ICON_ORDER_FILE) {
+    if let Ok(text) = fs::read_to_string(icon_order_file()) {
         for line in text.lines() {
             if let Some(id) = app_from_slug(line.trim()) {
                 if !order.contains(&id) {
@@ -206,10 +222,10 @@ fn save_icon_order(order: &[AppId]) {
         .iter()
         .map(|id| format!("{}\n", app_slug(*id)))
         .collect();
-    if let Some(parent) = std::path::Path::new(ICON_ORDER_FILE).parent() {
+    if let Some(parent) = std::path::Path::new(&icon_order_file()).parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = fs::write(ICON_ORDER_FILE, text);
+    let _ = fs::write(icon_order_file(), text);
 }
 
 fn app_entry(id: AppId) -> &'static AppEntry {
@@ -220,15 +236,16 @@ fn launch_external(id: AppId) {
     let cmd = match id {
         AppId::ThisPc | AppId::Files => {
             let mut c = Command::new("infinity-file-manager");
-            c.arg("/home/live");
+            c.arg(system::home_dir());
             c
         }
         AppId::Trash => {
             let mut c = Command::new("infinity-file-manager");
-            if std::path::Path::new("/home/live/.local/share/Trash").is_dir() {
-                c.arg("/home/live/.local/share/Trash");
+            let trash = format!("{}/.local/share/Trash", system::home_dir());
+            if std::path::Path::new(&trash).is_dir() {
+                c.arg(trash);
             } else {
-                c.arg("/home/live");
+                c.arg(system::home_dir());
             }
             c
         }
@@ -237,6 +254,11 @@ fn launch_external(id: AppId) {
         AppId::Software => Command::new("gnome-software"),
         AppId::Notepad => Command::new("infinity-notepad"),
         AppId::Settings => Command::new("infinity-settings"),
+        AppId::Installer => {
+            let mut c = Command::new("infinity-terminal");
+            c.env("INFINITY_TERMINAL_SHELL", "/usr/bin/infinity-install");
+            c
+        }
         AppId::Screenshot => Command::new("infinity-screenshot"),
         AppId::Terminal => Command::new("infinity-terminal"),
         AppId::Network => return,
@@ -1717,8 +1739,8 @@ impl DesktopApp {
     }
 
     fn create_new_item(&mut self, directory: bool) {
-        let desktop = "/home/live/Desktop";
-        let _ = fs::create_dir_all(desktop);
+        let desktop = format!("{}/Desktop", system::home_dir());
+        let _ = fs::create_dir_all(&desktop);
         let base = if directory { "New Folder" } else { "New Document" };
         let ext = if directory { "" } else { ".txt" };
         let mut index = 1;
@@ -2037,11 +2059,48 @@ fn app_window_matches(id: AppId, w: &WindowInfo) -> bool {
         AppId::Software => app_id.contains("gnome-software") || title.contains("software"),
         AppId::Settings => app_id.contains("settings") || title == "settings",
         AppId::Monitor => app_id.contains("task-manager") || title.contains("task manager"),
-        AppId::ThisPc | AppId::Network | AppId::Screenshot | AppId::Trash => false,
+        AppId::ThisPc | AppId::Network | AppId::Screenshot | AppId::Trash | AppId::Installer => false,
     }
 }
 
 fn paint_app_icon(ui: &egui::Ui, rect: Rect, icon: IconKind) {
+    // Installer icon: green download arrow into a disk tray (drawn, no PNG).
+    if let IconKind::Installer = icon {
+        let p = ui.painter().clone();
+        let green = Color32::from_rgb(0x4D, 0xFF, 0x7C);
+        p.rect_filled(rect, Rounding::same(rect.width() * 0.22), Color32::from_rgb(0x08, 0x33, 0x1B));
+        p.rect_stroke(
+            rect,
+            Rounding::same(rect.width() * 0.22),
+            Stroke::new(1.5, green),
+        );
+        let c = rect.center();
+        let s = rect.width() / 48.0;
+        p.line_segment(
+            [c + Vec2::new(0.0, -15.0 * s), c + Vec2::new(0.0, 4.0 * s)],
+            Stroke::new(3.0 * s, green),
+        );
+        p.line_segment(
+            [c + Vec2::new(-7.0 * s, -2.0 * s), c + Vec2::new(0.0, 5.0 * s)],
+            Stroke::new(3.0 * s, green),
+        );
+        p.line_segment(
+            [c + Vec2::new(7.0 * s, -2.0 * s), c + Vec2::new(0.0, 5.0 * s)],
+            Stroke::new(3.0 * s, green),
+        );
+        for seg in [
+            [Vec2::new(-12.0, 10.0), Vec2::new(12.0, 10.0)],
+            [Vec2::new(-12.0, 10.0), Vec2::new(-12.0, 14.0)],
+            [Vec2::new(12.0, 10.0), Vec2::new(12.0, 14.0)],
+            [Vec2::new(-12.0, 14.0), Vec2::new(12.0, 14.0)],
+        ] {
+            p.line_segment(
+                [c + Vec2::new(seg[0].x * s, seg[0].y * s), c + Vec2::new(seg[1].x * s, seg[1].y * s)],
+                Stroke::new(3.0 * s, green),
+            );
+        }
+        return;
+    }
     let source = match icon {
         IconKind::Terminal => egui::include_image!("../assets/infinity-terminal.png"),
         IconKind::Files => egui::include_image!("../assets/files.png"),
@@ -2052,6 +2111,7 @@ fn paint_app_icon(ui: &egui::Ui, rect: Rect, icon: IconKind) {
         IconKind::Monitor => egui::include_image!("../assets/monitor.png"),
         IconKind::Software => egui::include_image!("../assets/software.png"),
         IconKind::Settings => egui::include_image!("../assets/settings.png"),
+        IconKind::Installer => unreachable!(),
         IconKind::Screenshot => egui::include_image!("../assets/screenshot.png"),
         IconKind::Trash => egui::include_image!("../assets/trash.png"),
     };

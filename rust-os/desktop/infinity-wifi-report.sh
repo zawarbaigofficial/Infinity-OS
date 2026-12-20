@@ -1,11 +1,12 @@
 #!/bin/sh
 # Infinity OS Wi-Fi diagnostics.
 # Usage: infinity-wifi-report [output-file]
-# Default output: /home/live/wifi-report.txt
+# Default output: <home>/wifi-report.txt
 # Collects the hardware, driver, firmware, rfkill, NetworkManager and kernel
 # log facts needed to diagnose a Wi-Fi failure. Run it on the live system.
 
-out="${1:-/home/live/wifi-report.txt}"
+USER_HOME="${HOME:-/home/$(id -un 2>/dev/null || echo live)}"
+out="${1:-${USER_HOME}/wifi-report.txt}"
 mkdir -p "$(dirname "$out")" 2>/dev/null || true
 
 {

@@ -311,6 +311,12 @@ fi
   die "/usr/bin/infinity-session (Infinity DE) is missing from the live root"
 [ -x /bin/switch_root ] || die "switch_root is missing from the initramfs"
 
+# Expose the read-only squashfs lower layer at /mnt/live-ro in the live
+# system. The installer uses it as a clean source for the disk copy, so
+# changes made in RAM never end up on the installed system.
+mkdir -p /newroot/mnt/live-ro
+mount --bind /mnt/ro /newroot/mnt/live-ro 2>/dev/null || true
+
 msg "switching to the live root (Infinity DE starts from /sbin/init)"
 exec switch_root /newroot /sbin/init
 
