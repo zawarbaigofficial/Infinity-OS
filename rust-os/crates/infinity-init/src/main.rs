@@ -74,7 +74,7 @@ fn reap_zombies() {
 
 fn main() {
     let t0 = Instant::now();
-    log_line("infinity-init 1.5.0: starting x86_64 live environment");
+    log_line("infinity-init 1.0.0-beta: starting x86_64 live environment");
 
     mount_pseudo_filesystems();
     configure_zram_overlay();

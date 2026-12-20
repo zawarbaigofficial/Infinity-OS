@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Infinity OS 1.5 — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
+# Infinity OS 1.0 Beta — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
 #
 # Builds a bootable UEFI + BIOS ISO in a few minutes instead of bootstrapping
 # and apt-installing a full Ubuntu system:
@@ -34,7 +34,7 @@ LIMINE_DIR="${BUILD_DIR}/limine"
 APPS_DIR="${APPS_DIR:-${BUILD_DIR}/apps}"
 DISTRO_SUITE="${DISTRO_SUITE:-resolute}"
 MIRROR="${MIRROR:-http://archive.ubuntu.com/ubuntu}"
-ISO_NAME="${ISO_NAME:-infinity-os-1.5-x86_64-live.iso}"
+ISO_NAME="${ISO_NAME:-infinity-os-1.0.0-beta-x86_64-live.iso}"
 MAINLINE_KERNEL="${MAINLINE_KERNEL:-7.3.9}"
 KERNEL_BASE_URL="${KERNEL_BASE_URL:-https://kernel.ubuntu.com/mainline}"
 

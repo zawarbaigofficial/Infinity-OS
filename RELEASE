@@ -1,0 +1,8 @@
+# Release metadata read by the "Publish the GitHub release" job in
+# .github/workflows/build-live-iso.yml after a passing main build.
+# The job creates the release once. To publish a new version, change the tag
+# and name here, then delete or rename the old release tag on GitHub.
+tag=v1.0.0-beta
+name=Infinity-OS 1.0 Beta
+notes=docs/RELEASE-NOTES-1.0-BETA.md
+prerelease=true

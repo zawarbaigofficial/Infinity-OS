@@ -27,7 +27,8 @@ Rules:
 
 ## Current state
 
-- **Version:** workspace `1.5.0`. ISO name pattern `infinity-os-1.5-x86_64-live.iso`.
+- **Version:** `1.0.0-beta` (Infinity-OS 1.0 Beta). ISO name pattern
+  `infinity-os-1.0.0-beta-x86_64-live.iso`.
 - **Base:** Ubuntu 26.04 LTS (`resolute`) root file system, APT sources for
   `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`.
 - **Desktop:** labwc (Wayland) with XWayland, `infinity-desktop` in egui/eframe
@@ -84,6 +85,38 @@ Rules:
   not replace the default pinned kernel without agreement).
 
 ## Work log
+
+### 2026-12-20 — Infinity-OS 1.0 Beta GitHub release
+- **Agent:** Codebuff / Buffy
+- **Commit:** `db4e0cf`
+- **Changed:**
+  - Version is now `1.0.0-beta` in the workspace, the init banner and the
+    default `ISO_NAME`, so the ISO is
+    `infinity-os-1.0.0-beta-x86_64-live.iso`.
+  - New root `RELEASE` file (`tag=v1.0.0-beta`, name, notes file,
+    `prerelease=true`) tells CI what to publish.
+  - `.github/workflows/build-live-iso.yml`: dropped the `v*` tag trigger (the
+    job creates the tag itself, so a tag push can no longer start a second
+    1.2 GB build) and replaced the tag-only `softprops/action-gh-release` step
+    with a new `release` job. After a passing build on `main` it reads
+    `RELEASE`, downloads the tested `infinity-os-live-iso` artifact from the
+    same run and creates the release once with `gh release create`
+    (`contents: write`, prerelease, `--target main`). If the release already
+    exists it logs a notice and leaves it unchanged.
+  - New `docs/RELEASE-NOTES-1.0-BETA.md`: download, checksum, USB write,
+    features and known limits. README now points at the release first.
+- **Files:** `RELEASE` (new), `docs/RELEASE-NOTES-1.0-BETA.md` (new),
+  `.github/workflows/build-live-iso.yml`, `rust-os/Cargo.toml`,
+  `rust-os/Cargo.lock`, `rust-os/crates/infinity-init/src/main.rs`,
+  `build-live-iso.sh`, `README.md`, `AGENTS.md`, `WORKING.md`
+- **Checked:** YAML parse of the workflow, version strings, `cargo check` and
+  shell/XML syntax of the touched files.
+- **Not checked:** The `release` job itself has never run; it needs a build on
+  `main` that passes the QEMU boot test. The release page, ISO download and
+  assets are not viewed. GUI still not viewed.
+- **Next:** Watch the run for the release commit. When it passes, open
+  Releases and confirm **Infinity-OS 1.0 Beta** has the ISO and `.sha256`.
+  For a later version, change `tag`/`name` in `RELEASE`.
 
 ### 2026-12-18 — Remove Store, add GNOME Software + Zorin themes + Notepad + taskbar windows
 - **Agent:** Codebuff / Buffy

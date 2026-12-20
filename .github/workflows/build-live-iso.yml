@@ -1,12 +1,12 @@
 name: Build Infinity OS live ISO
 
 # Builds a bootable x86_64 live ISO and publishes it as a release asset.
-# Runs on every push to main, on tags and on demand.
+# Runs on every push to main and on demand. The "release" job reads the
+# RELEASE file and creates the GitHub release once, with the tested ISO.
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths-ignore:
       - "**.md"
       - "ci-build-log.txt"
@@ -200,15 +200,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Attach the ISO to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            infinity-os-*-x86_64-live.iso
-            infinity-os-*-x86_64-live.iso.sha256
-          generate_release_notes: true
-
       - name: Keep the latest ISO on the main branch run
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
@@ -216,3 +207,70 @@ jobs:
           name: infinity-os-live-iso-main-${{ github.run_number }}
           path: infinity-os-*-x86_64-live.iso
           retention-days: 14
+
+  release:
+    name: Publish the GitHub release
+    needs: build-iso
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Read the release metadata
+        id: meta
+        run: |
+          if [ ! -f RELEASE ]; then
+            echo "::notice::no RELEASE file, the release is not published"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="$(sed -n 's/^tag=//p' RELEASE | head -n1)"
+          name="$(sed -n 's/^name=//p' RELEASE | head -n1)"
+          notes="$(sed -n 's/^notes=//p' RELEASE | head -n1)"
+          pre="$(sed -n 's/^prerelease=//p' RELEASE | head -n1)"
+          if [ -z "${tag}" ] || [ -z "${name}" ]; then
+            echo "::error::RELEASE must set tag= and name="
+            exit 1
+          fi
+          {
+            echo "publish=true"
+            echo "tag=${tag}"
+            echo "name=${name}"
+            echo "notes=${notes:-docs/RELEASE-NOTES-1.0-BETA.md}"
+            echo "prerelease=${pre:-true}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download the tested ISO from this run
+        if: steps.meta.outputs.publish == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: infinity-os-live-iso
+          path: release-assets
+
+      - name: Create the release with the ISO and checksum
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          NAME: ${{ steps.meta.outputs.name }}
+          NOTES: ${{ steps.meta.outputs.notes }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "::notice::release ${TAG} already exists; leave it as it is"
+            gh release view "${TAG}" --json url,name,tagName,isPrerelease
+            exit 0
+          fi
+          flags=(--title "${NAME}" --notes-file "${NOTES}" --target main)
+          if [ "${PRERELEASE}" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "${TAG}" release-assets/* "${flags[@]}"
+          gh release view "${TAG}" --json url,name,tagName,isPrerelease,assets

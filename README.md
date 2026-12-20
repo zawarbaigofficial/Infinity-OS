@@ -43,13 +43,16 @@ screenshots and power. Display scaling (`ui_scale`, 75-200%) is in Settings →
 Mouse & touchpad. XWayland is enabled so Wine and other X11 apps run on the
 Wayland session. The bootloader is Limine, hybrid UEFI and BIOS.
 
-## Get the ISO from GitHub Actions
+## Download Infinity-OS 1.0 Beta
 
-1. Open the **Actions** tab, pick the newest **Build Infinity OS live ISO** run
-   and download the `infinity-os-live-iso` artifact.
-2. Or open that run's **Summary** page and use the download button next to the
-   artifact: `infinity-os-1.4-x86_64-live.iso` plus `.sha256`.
-3. Push a tag such as `v1.4.1` to also attach the ISO to a GitHub Release.
+1. Open the **Releases** page and download **Infinity-OS 1.0 Beta**:
+   `infinity-os-1.0.0-beta-x86_64-live.iso` plus its `.sha256` checksum.
+2. Every passing build also keeps the ISO as a workflow artifact. Open the
+   **Actions** tab, pick the newest **Build Infinity OS live ISO** run and
+   download `infinity-os-live-iso` (30 days) or
+   `infinity-os-live-iso-main-<run>` (14 days).
+3. The `release` job reads the `RELEASE` file and publishes the tested ISO
+   once. Change the tag and name in `RELEASE` for the next version.
 
 The workflow `.github/workflows/build-live-iso.yml` builds the ISO, then runs a
 headless QEMU boot test. The run shows the live boot lines (`live image found`,
@@ -60,7 +63,7 @@ headless QEMU boot test. The run shows the live boot lines (`live image found`,
 
 ```bash
 lsblk                                  # find your USB device, e.g. /dev/sdb
-sudo dd if=infinity-os-1.5-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
+sudo dd if=infinity-os-1.0.0-beta-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
 Boot the laptop from the stick with its boot menu key (F12, F11, F9 or Esc).
@@ -110,7 +113,7 @@ Debian package into `build/apps`. Useful settings: `ISO_NAME`, `DISTRO_SUITE`,
 ```bash
 qemu-system-x86_64 -enable-kvm -m 4G -smp 4 \
   -bios /usr/share/ovmf/OVMF.fd \
-  -cdrom infinity-os-1.4-x86_64-live.iso
+  -cdrom infinity-os-1.0.0-beta-x86_64-live.iso
 ```
 
 ## Repository layout

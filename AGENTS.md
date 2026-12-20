@@ -76,6 +76,12 @@ python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/
   `infinity-desktop: native desktop ready`, with no labwc exit or xkb/EGL error.
 - CI publishes `infinity-os-live-iso` and
   `infinity-os-live-iso-main-<run>` artifacts.
+- The `release` job publishes the ISO as a GitHub release once per version.
+  It reads the root `RELEASE` file (`tag=`, `name=`, `notes=`, `prerelease=`);
+  change that file for the next version. The workflow has no `v*` tag trigger,
+  because the job creates the tag itself.
+- Version `1.0.0-beta` is the public name **Infinity-OS 1.0 Beta**. Keep the
+  workspace version, `infinity-init` banner and default `ISO_NAME` in step.
 - Files matching `**.md` do not trigger the ISO workflow.
 
 ## Hard-won rules
