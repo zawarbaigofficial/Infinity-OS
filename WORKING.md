@@ -33,7 +33,10 @@ Rules:
   `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`.
 - **Desktop:** labwc (Wayland) with XWayland, `infinity-desktop` in egui/eframe
   0.29, Limine hybrid UEFI + BIOS boot, pinned mainline kernel `7.3.9`.
-- **Last passing workflow:** run 43 (`e19dc6e`), QEMU boot test passed.
+- **Last passing workflow:** run 45 (`7b2c770`), QEMU boot test passed and the
+  release job published **Infinity-OS 1.0 Beta**
+  (`v1.0.0-beta`, prerelease) with the ISO and `.sha256`.
+  URL: https://github.com/zawarbaigofficial/Infinity-OS/releases/tag/v1.0.0-beta
   Artifacts: `infinity-os-live-iso` and `infinity-os-live-iso-main-43`
   (about 1.22 GB each).
   URL: https://github.com/zawarbaigofficial/Infinity-OS/actions/runs/50264781809
@@ -111,12 +114,14 @@ Rules:
   `build-live-iso.sh`, `README.md`, `AGENTS.md`, `WORKING.md`
 - **Checked:** YAML parse of the workflow, version strings, `cargo check` and
   shell/XML syntax of the touched files.
-- **Not checked:** The `release` job itself has never run; it needs a build on
-  `main` that passes the QEMU boot test. The release page, ISO download and
-  assets are not viewed. GUI still not viewed.
-- **Next:** Watch the run for the release commit. When it passes, open
-  Releases and confirm **Infinity-OS 1.0 Beta** has the ISO and `.sha256`.
-  For a later version, change `tag`/`name` in `RELEASE`.
+- **Result:** workflow run 45 (`7b2c770`) passed the QEMU boot test, then the
+  `release` job created **Infinity-OS 1.0 Beta** (`v1.0.0-beta`, prerelease)
+  with `infinity-os-1.0.0-beta-x86_64-live.iso` (1364 MB) and its `.sha256`.
+  URL: https://github.com/zawarbaigofficial/Infinity-OS/releases/tag/v1.0.0-beta
+- **Not checked:** The release page and the downloaded ISO were not viewed on
+  a display. GUI still not viewed.
+- **Next:** Download the release ISO and boot it on hardware. For a later
+  version, change `tag`/`name` in `RELEASE`; the job creates each release once.
 
 ### 2026-12-18 — Remove Store, add GNOME Software + Zorin themes + Notepad + taskbar windows
 - **Agent:** Codebuff / Buffy
