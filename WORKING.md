@@ -101,6 +101,22 @@ Rules:
 
 ## Work log
 
+### 2026-12-20 — Beta 2 CI run 46 passed; release v1.0.0-beta.2 published
+- **Agent:** Codebuff / Buffy
+- **Commit:** `bd7ac67`
+- **Changed:** No code change. CI run 46 (`bd7ac67`) built the ISO, passed the
+  QEMU UEFI boot test and the release job deleted `v1.0.0-beta` and published
+  **Infinity-OS 1.0 Beta 2** (`v1.0.0-beta.2`, prerelease) with
+  `infinity-os-1.0.0-beta.2-x86_64-live.iso` and its `.sha256`.
+- **Files:** `WORKING.md`
+- **Checked:** GitHub release page shows only `v1.0.0-beta.2`; the old tag URL
+  returns 404; the release lists both assets. QEMU boot test passed, so labwc
+  ran as the `live` user via setpriv/seatd and the desktop log reached ttyS0.
+- **Not checked:** Real laptop boot, Intel Wi-Fi firmware, Xwayland apps and the
+  disk installer were not run on real hardware.
+- **Next:** Boot `v1.0.0-beta.2` from Ventoy on the Dell laptop and test the
+  installer on a spare disk.
+
 ### 2026-12-20 — Beta 2: fix laptop crash, Intel firmware, installer, green terminal
 - **Agent:** Codebuff / Buffy
 - **Commit:** `ecc4f25`
