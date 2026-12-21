@@ -104,7 +104,7 @@ Rules:
 
 ### 2026-12-21 — Beta 3: desktop/icon/launch fixes, wallpapers, no Snap, faster boot
 - **Agent:** Codebuff / Buffy
-- **Commit:** `pending`
+- **Commit:** `9be6663`
 - **Changed:**
   - **Desktop crashes / black screen:** `infinity-session.sh` waits for DRM card
     and input event nodes before labwc starts, starts NetworkManager, the Wi-Fi
