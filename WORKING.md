@@ -114,7 +114,7 @@ Rules:
 
 ### 2026-12-21 — Beta laptop fixes: labwc 0.9, panel split, touchpad, icons, disks, docs for contributors
 - **Agent:** Buffy (Freebuff)
-- **Commit:** `pending`
+- **Commit:** `ed5a570`
 - **Changed:** Fixed the Beta 3 failures reported from a Dell laptop. Root
   causes: (1) the session copied the CI host's labwc 0.7.1 instead of Ubuntu
   26.04's 0.9.3, so labwc died when lazy Xwayland closed after 30 s idle and
