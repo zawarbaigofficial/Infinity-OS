@@ -102,6 +102,22 @@ Rules:
 
 ## Work log
 
+### 2026-12-21 — Beta 3 CI run 47 passed; release v1.0.0-beta.3 published
+- **Agent:** Codebuff / Buffy
+- **Commit:** `f814947`
+- **Changed:** No code change. CI run 47 (`f814947`) built the ISO, passed the
+  QEMU UEFI boot test and the release job deleted `v1.0.0-beta.2` and published
+  **Infinity-OS 1.0 Beta 3** (`v1.0.0-beta.3`, prerelease) with
+  `infinity-os-1.0.0-beta.3-x86_64-live.iso` and its `.sha256`.
+- **Files:** `WORKING.md`
+- **Checked:** GitHub release page shows only `v1.0.0-beta.3`; the Beta 2 tag
+  URL returns 404; the release lists both assets. QEMU boot test passed, so the
+  new session started labwc and the desktop shell within the test window.
+- **Not checked:** Real laptop boot, wallpaper/icon look, app launch above the
+  desktop, audio, Bluetooth and the installer were not viewed or run.
+- **Next:** Boot `v1.0.0-beta.3` from Ventoy on the Dell laptop and report what
+  the screen shows (desktop start count, icons, app launch, wallpapers).
+
 ### 2026-12-21 — Beta 3: desktop/icon/launch fixes, wallpapers, no Snap, faster boot
 - **Agent:** Codebuff / Buffy
 - **Commit:** `9be6663`
