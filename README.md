@@ -13,7 +13,8 @@ Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 
 | App | What it does | Source |
 | --- | --- | --- |
-| **Infinity Desktop** | Native Rust desktop shell (egui/eframe): wallpapers, accent colours, shortcuts, taskbar, Start menu, quick settings, Wi-Fi/Ethernet panel, context menu | `rust-os/crates/infinity-desktop` |
+| **Infinity Desktop** | Native Rust desktop background (egui/eframe): wallpapers, accent colours, shortcuts with drag-and-drop, desktop context menu. Runs as an always-on-bottom window so apps always open above it | `rust-os/crates/infinity-desktop` (`infinity-desktop`) |
+| **Infinity Panel** | Always-on-top taskbar and its popup windows: Start menu, quick settings, Wi-Fi/Ethernet panel, per-window menu, toasts and **This PC** (disks and partitions with mount/unmount/open) | `rust-os/crates/infinity-desktop` (`infinity-panel`) |
 | **Infinity Terminal** | Real compositor-managed Wayland window with tabs, a real PTY (`xterm-256color`), copy/paste, snap/maximize/Alt+Tab, green "pro Linux" palette and prompt `user@Infinitylinux` | `rust-os/crates/infinity-desktop` + vendored `egui_term` |
 | **Infinity File Manager** | Modern two-pane file manager (Rust + Slint) | [zawarbaigofficial/Infinity-File-Manager](https://github.com/zawarbaigofficial/Infinity-File-Manager) |
 | **Brave Browser** | Default web browser | [brave/brave-browser](https://github.com/brave/brave-browser) |
@@ -27,27 +28,44 @@ Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 | **infinity-init** | PID 1 init (mounts, zram, coldplug, session) | Infinity OS crate |
 | **udev-rs** | Plug-and-play driver probe from `sysfs` | Infinity OS crate |
 
-The desktop is labwc (Wayland compositor) running `infinity-desktop`, built with
+The desktop is labwc 0.9 (Wayland compositor, installed from the Ubuntu 26.04
+LTS rootfs packages with Xwayland and XWayland persistence) running the native
+Rust `infinity-desktop` background and `infinity-panel` taskbar, built with
 egui/eframe 0.29. labwc handles real window management: move, resize, snap
 (`Super+Left/Right/Up/Down`), maximize (`Super+A`), minimize (`Super+H`), close
 (`Super+Q`), Alt+Tab / Alt+Shift+Tab, and four workspaces (`Super+1..4`,
-`Super+Shift+1..4` moves the active window). The taskbar lists real open windows
-from `wlr-foreign-toplevel-management`: click to focus, middle-click to close,
-right-click for Switch/Restore, Minimize, Maximize and Close. Desktop icons can
-be dragged to reorder them. GTK themes and icon packs come from the Zorin OS
+`Super+Shift+1..4` moves the active window).
+
+Window stacking works like Windows: the desktop background is a fullscreen
+**always-on-bottom** window, the taskbar is an **always-on-top** window pinned to
+the bottom strip, and labwc reserves that strip (`<margin bottom="56">`) so
+normal and maximized apps never cover the taskbar. The taskbar lists real open
+windows from `wlr-foreign-toplevel-management`: click to focus (or minimize the
+active one), middle-click to close, right-click for Switch/Restore, Minimize,
+Maximize and Close. Every app window gets a real labwc titlebar with minimize,
+maximize and close buttons (also when maximized). New windows cascade, so
+several windows can be open at the same time. Desktop icons sit in a
+multi-column grid above the taskbar and can be dragged to reorder them. GTK themes and icon packs come from the Zorin OS
 GitHub organization and Settings applies theme, icon, cursor, accent, dark/light
 mode and taskbar layout to the whole system live (`labwc --reconfigure`,
 GTK 3/4 settings, gsettings). See `docs/DESKTOP-CUSTOMIZATION.md`. The taskbar quick settings panel
 (clock or battery button on the right) shows Wi-Fi, battery, display and recent
 notifications, with fast controls for network, Settings, Task Manager,
-screenshots and power. Display scaling (`ui_scale`, 75-200%) is in Settings →
-Mouse & touchpad. XWayland is enabled so Wine and other X11 apps run on the
+screenshots and power. Power off and restart go through the setuid
+`/usr/bin/infinity-power` helper. Display scaling (`ui_scale`, 75-200%) is in
+Settings → Mouse & touchpad. The touchpad uses libinput category `touchpad`
+with tap-to-click, tap-and-drag and disable-while-typing. **This PC** lists all
+internal partitions, USB sticks and NTFS/exFAT drives and mounts them with
+`udisks2`. XWayland is enabled so Wine and other X11 apps run on the
 Wayland session. The bootloader is Limine, hybrid UEFI and BIOS.
 
-## Download Infinity-OS 1.0 Beta 3
+## Download Infinity-OS 1.0 Beta
 
-1. Open the **Releases** page and download **Infinity-OS 1.0 Beta 3**:
-   `infinity-os-1.0.0-beta.3-x86_64-live.iso` plus its `.sha256` checksum.
+There is one rolling beta release. Its tag is always `v1.0.0-beta` (no numbered
+beta tags); each passing `main` build replaces the old release and its tag.
+
+1. Open the **Releases** page and download **Infinity-OS 1.0 Beta**:
+   `infinity-os-1.0.0-beta-x86_64-live.iso` plus its `.sha256` checksum.
 2. Every passing build also keeps the ISO as a workflow artifact. Open the
    **Actions** tab, pick the newest **Build Infinity OS live ISO** run and
    download `infinity-os-live-iso` (30 days) or
@@ -64,7 +82,7 @@ headless QEMU boot test. The run shows the live boot lines (`live image found`,
 
 ```bash
 lsblk                                  # find your USB device, e.g. /dev/sdb
-sudo dd if=infinity-os-1.0.0-beta.3-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
+sudo dd if=infinity-os-1.0.0-beta-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
 Boot the laptop from the stick with its boot menu key (F12, F11, F9 or Esc).
@@ -132,7 +150,7 @@ Debian package into `build/apps`. Useful settings: `ISO_NAME`, `DISTRO_SUITE`,
 ```bash
 qemu-system-x86_64 -enable-kvm -m 4G -smp 4 \
   -bios /usr/share/ovmf/OVMF.fd \
-  -cdrom infinity-os-1.0.0-beta.3-x86_64-live.iso
+  -cdrom infinity-os-1.0.0-beta-x86_64-live.iso
 ```
 
 ## Repository layout
@@ -184,12 +202,16 @@ build-live-iso.sh          ISO builder (local and CI)
   PipeWire audio (WirePlumber + PulseAudio bridge), Bluetooth, polkitd,
   packagekitd and seatd in parallel with the desktop. The driver coldplug runs
   in the background with several workers, so the boot does not wait for it.
-- **Desktop look:** borderless Windows 11 style shell with a glass taskbar,
-  pinned app grid Start menu, rounded thumbnails, built-in wallpaper pictures
-  in `/usr/share/backgrounds/infinity` (switch them in Settings →
-  Personalization or the desktop right-click menu) and original, sharply
-  rendered app icons. The desktop is a normal maximized window, so opened apps
-  appear above it at once.
+- **Desktop look:** Windows 11 style desktop with a dark taskbar, pinned app
+  grid Start menu, rounded popups, built-in wallpaper pictures in
+  `/usr/share/backgrounds/infinity` (switch them in Settings → Personalization
+  or the desktop right-click menu) and original, sharply rendered app icons
+  loaded from the system icon themes. The desktop background is an
+  always-on-bottom window and the taskbar is an always-on-top window, so app
+  windows open above the desktop and never cover the taskbar.
+- **Contributing:** pull requests are welcome. See
+  [`CONTRIBUTING.md`](CONTRIBUTING.md) for the workflow, checks and rules, and
+  the pull request and issue templates in `.github/`.
 - **Infinity Notepad** is the default text-file handler and updates itself from
   its GitHub releases.
 - **Desktop extras:** themes/icons/cursors come from

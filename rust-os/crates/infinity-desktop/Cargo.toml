@@ -16,6 +16,10 @@ path = "src/main.rs"
 name = "infinity-terminal"
 path = "src/bin/infinity-terminal.rs"
 
+[[bin]]
+name = "infinity-panel"
+path = "src/bin/infinity-panel.rs"
+
 [dependencies]
 eframe = "0.29"
 egui_extras = { version = "0.29", features = ["image"] }

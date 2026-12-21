@@ -1,19 +1,70 @@
 <?xml version="1.0"?>
-<openbox_config xmlns="http://openbox.org/3.4/rc">
+<!--
+  Infinity OS labwc configuration (template).
+
+  `infinity-session` fills in the @...@ placeholders from the connected
+  display mode before labwc starts and writes the result to
+  ~/.config/labwc/rc.xml. Defaults: 1366x768, taskbar height 56 px.
+
+  Layout:
+    * infinity-desktop  fullscreen background + shortcuts, always-on-bottom
+    * infinity-taskbar  bottom strip pinned by <margin>, always-on-top
+    * infinity-start / -quick / -network / -windowmenu / -toast / -drives
+      popup windows positioned above the taskbar, always-on-top
+    * <margin bottom=...> keeps normal and maximized app windows above the
+      taskbar, so the taskbar is never covered by an application window.
+
+  Keep the file valid XML with the placeholders in place: the session script
+  substitutes them at boot for the real screen size.
+-->
+<labwc_config>
+  <core>
+    <!-- Server-side titlebars, so every app window gets minimize, maximize
+         and close buttons even when the app draws no client decoration. -->
+    <decoration>server</decoration>
+    <gap>0</gap>
+    <adaptiveSync>no</adaptiveSync>
+    <xwaylandPersistence>yes</xwaylandPersistence>
+  </core>
+
+  <!-- New windows cascade around the centre instead of covering each other
+       exactly; the user can still move and resize every window. -->
+  <placement>
+    <policy>cascade</policy>
+  </placement>
+
   <theme>
     <name>Infinity</name>
     <cornerRadius>10</cornerRadius>
-    <titleLayout>NLIMC</titleLayout>
+    <keepBorder>yes</keepBorder>
+    <!-- Keep the titlebar (and its buttons) when a window is maximized. -->
+    <maximizedDecoration>titlebar</maximizedDecoration>
+    <titlebar>
+      <layout>icon:iconify,max,close</layout>
+      <showTitle>yes</showTitle>
+    </titlebar>
     <font place="ActiveWindow"><name>DejaVu Sans</name><size>10</size></font>
     <font place="InactiveWindow"><name>DejaVu Sans</name><size>10</size></font>
+    <font place="MenuItem"><name>DejaVu Sans</name><size>10</size></font>
+    <font place="OnScreenDisplay"><name>DejaVu Sans</name><size>10</size></font>
   </theme>
 
-  <core>
-    <gap>6</gap>
-    <adaptiveSync>no</adaptiveSync>
-  </core>
+  <!-- Window switcher: Alt+Tab shows icons and titles. -->
+  <windowSwitcher show="yes" preview="no" outlines="yes" />
 
-  <!-- Four workspaces, Zorin/Windows style: Super+1..4 switches, Super+Shift+1..4 moves the active window. -->
+  <!-- Click a window to focus and raise it (the desktop background lives in
+       the always-on-bottom layer and ignores focus requests, so it is never
+       raised above applications). -->
+  <focus>
+    <followMouse>no</followMouse>
+    <raiseOnFocus>yes</raiseOnFocus>
+  </focus>
+
+  <!-- Bottom strip for the taskbar. App windows (including maximized ones)
+       stay above this strip and never cover the taskbar. -->
+  <margin top="0" bottom="@TASKBAR_H@" left="0" right="0" />
+
+  <!-- Four workspaces: Super+1..4 switches, Super+Shift+1..4 moves a window. -->
   <desktops number="4">
     <names>
       <name>Main</name>
@@ -23,34 +74,27 @@
     </names>
   </desktops>
 
-  <!-- Window switcher: Alt+Tab shows icons and titles. -->
-  <windowSwitcher show="yes" preview="yes" outlines="yes" />
-
-  <!-- Focus follows an explicit click. Alt+Tab cycles windows. -->
-  <focus>
-    <followMouse>no</followMouse>
-    <raiseOnFocus>yes</raiseOnFocus>
-  </focus>
-
-  <!-- App windows open as normal Windows 11 styled windows, not full screen. -->
-  <regions>
-    <region name="app-window" x="14%" y="10%" width="72%" height="76%" />
-    <region name="task-window" x="18%" y="12%" width="64%" height="70%" />
-  </regions>
-
-  <!-- Mouse, touchpad and pointer settings are edited by Infinity Settings. -->
+  <!-- Touchpad and mouse. "touchpad" is the laptop trackpad category
+       (tap-to-click works there); "touch" would be a touchscreen only. -->
   <libinput>
-    <device category="touch">
+    <device>
+      <naturalScroll>no</naturalScroll>
+    </device>
+    <device category="touchpad">
       <naturalScroll>no</naturalScroll>
       <tap>yes</tap>
+      <tapAndDrag>yes</tapAndDrag>
+      <dragLock>no</dragLock>
+      <disableWhileTyping>yes</disableWhileTyping>
     </device>
-    <device category="mouse">
+    <device category="non-touch">
       <naturalScroll>no</naturalScroll>
     </device>
   </libinput>
 
   <keyboard>
     <default />
+    <keybind key="W-space"><action name="Execute" command="infinity-panel --start" /></keybind>
     <keybind key="W-Return"><action name="Execute" command="infinity-terminal" /></keybind>
     <keybind key="W-f"><action name="Execute" command="infinity-file-manager" /></keybind>
     <keybind key="W-e"><action name="Execute" command="infinity-settings" /></keybind>
@@ -84,40 +128,101 @@
   </keyboard>
 
   <windowRules>
-    <!-- Desktop shell: borderless, hidden from the task list and kept at the
-         bottom of the window stack, so application windows opened from the
-         desktop, Start menu or taskbar always show above it at once. -->
-    <windowRule identifier="infinity-desktop" serverDecoration="no">
+    <!-- Own apps that draw no client-side decoration (eframe and Tauri
+         windows) get a real titlebar with minimize, maximize and close. -->
+    <windowRule identifier="infinity-*" serverDecoration="yes" />
+    <windowRule identifier="*notepad*" serverDecoration="yes" />
+    <windowRule identifier="*file-manager*" serverDecoration="yes" />
+    <windowRule identifier="*task-manager*" serverDecoration="yes" />
+
+    <!-- Desktop background: fullscreen, borderless, always below every app
+         window. It never takes focus away from applications. -->
+    <windowRule identifier="infinity-desktop">
+      <serverDecoration>no</serverDecoration>
       <skipTaskbar>yes</skipTaskbar>
       <skipWindowSwitcher>yes</skipWindowSwitcher>
-      <action name="Lower" />
+      <ignoreFocusRequest>yes</ignoreFocusRequest>
+      <action name="ToggleAlwaysOnBottom" />
     </windowRule>
-    <windowRule title="Infinity Task Manager*" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
+
+    <!-- Taskbar: pinned to the bottom strip reserved by <margin>, always on
+         top of app windows. -->
+    <windowRule identifier="infinity-taskbar">
+      <serverDecoration>no</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <ignoreFocusRequest>yes</ignoreFocusRequest>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="0" y="@Y_TASKBAR@" />
+      <action name="ResizeTo" width="@SCREEN_W@" height="@TASKBAR_H@" />
+      <action name="ToggleAlwaysOnTop" />
     </windowRule>
-    <windowRule identifier="infinity-task-manager" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
+
+    <!-- Start menu: centred above the taskbar. -->
+    <windowRule identifier="infinity-start">
+      <serverDecoration>no</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="@X_START@" y="@Y_START@" />
+      <action name="ResizeTo" width="@START_W@" height="@START_H@" />
+      <action name="ToggleAlwaysOnTop" />
     </windowRule>
-    <windowRule title="Infinity File Manager*" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
+
+    <!-- Quick settings panel: right side above the taskbar. -->
+    <windowRule identifier="infinity-quick">
+      <serverDecoration>no</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="@X_QUICK@" y="@Y_QUICK@" />
+      <action name="ResizeTo" width="@QUICK_W@" height="@QUICK_H@" />
+      <action name="ToggleAlwaysOnTop" />
     </windowRule>
-    <windowRule title="Infinity File Manager" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
+
+    <!-- Network & Wi-Fi panel: right side above the taskbar. -->
+    <windowRule identifier="infinity-network">
+      <serverDecoration>no</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="@X_NETWORK@" y="@Y_NETWORK@" />
+      <action name="ResizeTo" width="@NETWORK_W@" height="@NETWORK_H@" />
+      <action name="ToggleAlwaysOnTop" />
     </windowRule>
-    <windowRule title="Settings" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
+
+    <!-- Taskbar window context menu: bottom left above the taskbar. -->
+    <windowRule identifier="infinity-windowmenu">
+      <serverDecoration>no</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="12" y="@Y_WINDOWMENU@" />
+      <action name="ResizeTo" width="224" height="164" />
+      <action name="ToggleAlwaysOnTop" />
     </windowRule>
-    <windowRule identifier="infinity-settings" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
+
+    <!-- Notification toast: bottom right above the taskbar, no focus steal. -->
+    <windowRule identifier="infinity-toast">
+      <serverDecoration>no</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <ignoreFocusRequest>yes</ignoreFocusRequest>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="@X_TOAST@" y="@Y_TOAST@" />
+      <action name="ResizeTo" width="360" height="54" />
+      <action name="ToggleAlwaysOnTop" />
     </windowRule>
-    <windowRule identifier="infinity-notepad" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
-    </windowRule>
-    <windowRule identifier="org.gnome.Software" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
-    </windowRule>
-    <windowRule title="Software" serverDecoration="yes">
-      <action name="SnapToRegion" region="app-window" />
+
+    <!-- "This PC" disk list: centred above the taskbar. -->
+    <windowRule identifier="infinity-drives">
+      <serverDecoration>no</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="@X_DRIVES@" y="@Y_DRIVES@" />
+      <action name="ResizeTo" width="440" height="380" />
+      <action name="ToggleAlwaysOnTop" />
     </windowRule>
   </windowRules>
-</openbox_config>
+</labwc_config>

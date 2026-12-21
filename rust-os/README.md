@@ -4,8 +4,8 @@ The native parts of Infinity OS. Everything here is Rust and x86_64 Linux.
 
 | Crate | Purpose |
 | --- | --- |
-| `crates/infinity-desktop` | Native desktop shell (`eframe`/`egui` 0.29): Windows 11 style theme, wallpapers, accent colour, desktop shortcuts, taskbar, Start menu, context menu, Wi-Fi/Ethernet panel, screenshot and the integrated **Infinity Terminal** (tabs, PTY, custom chrome) |
-| `crates/infinity-control` | Native control app: **Infinity Settings** (`infinity-settings`): themes, network, devices, accounts, updates |
+| `crates/infinity-desktop` | Native desktop (`eframe`/`egui` 0.29): **`infinity-desktop`** always-on-bottom background (wallpaper, shortcuts, context menu), **`infinity-panel`** always-on-top taskbar + popup windows (Start menu, quick settings, network, window menu, toast, This PC disks), and **`infinity-terminal`** (tabs, PTY, custom chrome). Shared app list/launchers in `src/apps.rs` |
+| `crates/infinity-control` | Native control app: **Infinity Settings** (`infinity-settings`): themes, network, devices, accounts, updates; and **`infinity-power`**, the setuid power off/restart helper |
 | `crates/egui_term` | Vendored `egui_term` (MIT) pinned to `egui 0.29`; provides the terminal widget, PTY backend and alacritty renderer |
 | `crates/infinity-init` | PID 1: mounts `/proc`, `/sys`, `/dev`, `/dev/shm`, `/run`, configures `zram0`, runs the coldplug probe, starts the desktop session, reaps children |
 | `crates/udev-rs` | `sysfs`/`modalias` plug-and-play driver probe (PCIe, USB, I2C, ACPI) |
@@ -15,10 +15,23 @@ Manager, Notepad, Software, Settings, Network, Screenshot, This PC, Recycle Bin)
 `src/icons.rs` prefers the original PNG icons installed on the system (Brave,
 Infinity File Manager, Infinity Task Manager, GNOME Software, ...), falls back
 to the bundled icons and resizes every icon with Lanczos3 to the exact pixel
-size it is drawn at, so icons stay sharp on the software renderer. Wallpaper
-pictures are in `assets/wallpapers/` and install to
-`/usr/share/backgrounds/infinity/`. The taskbar window list uses
-`wlr-foreign-toplevel-management` (`src/windows.rs`).
+size it is drawn at, so icons stay sharp on the software renderer. The bundled
+PNGs are compiled into the binary and are **not** installed under system icon
+names, so real icons such as the Brave lion stay visible. Wallpaper pictures
+are in `assets/wallpapers/` and install to `/usr/share/backgrounds/infinity/`.
+The taskbar window list uses `wlr-foreign-toplevel-management` (`src/windows.rs`).
+
+## Window layout (labwc 0.9, installed from the Ubuntu 26.04 rootfs)
+
+- `infinity-desktop` — fullscreen, borderless; labwc rule puts it in the
+  **always-on-bottom** layer (apps always open above it).
+- `infinity-taskbar` — always-on-top window pinned to the bottom strip
+  (`MoveTo`/`ResizeTo`); `<margin bottom="56">` keeps app windows above it.
+- `infinity-start`, `-quick`, `-network`, `-windowmenu`, `-toast`, `-drives` —
+  always-on-top popup windows, positioned by the same rules.
+- `desktop/labwc/rc.xml` is a template with `@SCREEN_W@`/`@Y_TASKBAR@`... 
+  placeholders. `infinity-session.sh` detects the connected display mode from
+  DRM sysfs and writes `~/.config/labwc/rc.xml` at boot.
 
 Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 
@@ -47,10 +60,12 @@ Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 
 Support files:
 
-- `desktop/` — labwc configuration and the live session script (sets
-  `TERM=xterm-256color`, starts udev, D-Bus system and session buses,
-  NetworkManager, PipeWire audio, Bluetooth, polkitd, packagekitd, seatd and
-  labwc with XWayland enabled; the services run in the background)
+- `desktop/` — labwc configuration template and the live session script (sets
+  `TERM=xterm-256color`, `NO_AT_BRIDGE=1`, `GTK_A11Y=none`, the WebKitGTK env
+  vars; starts udev, D-Bus system and session buses, NetworkManager, PipeWire
+  audio, Bluetooth, polkitd, packagekitd, seatd; generates `rc.xml` for the
+  screen; starts labwc 0.9 with XWayland persistence. Services run in the
+  background)
 - `boot/limine.conf` — Limine 8.x menu and kernel command lines
 - `boot/initramfs-init.sh` — stage 1 live boot: finds `LiveOS/squashfs.img`,
   builds the RAM overlay, switches root

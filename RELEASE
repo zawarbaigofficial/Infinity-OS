@@ -1,8 +1,9 @@
 # Release metadata read by the "Publish the GitHub release" job in
 # .github/workflows/build-live-iso.yml after a passing main build.
-# The job deletes older releases and creates this release with the tested ISO.
-# To publish a new version, change the tag, name and notes here.
-tag=v1.0.0-beta.3
-name=Infinity-OS 1.0 Beta 3
-notes=docs/RELEASE-NOTES-1.0-BETA-3.md
+# The job deletes older releases and tags and creates this release with the
+# tested ISO. Infinity OS publishes one rolling beta: the tag is just
+# `v1.0.0-beta` (no numbers such as beta.2 or beta.3).
+tag=v1.0.0-beta
+name=Infinity-OS 1.0 Beta
+notes=docs/RELEASE-NOTES-1.0-BETA.md
 prerelease=true

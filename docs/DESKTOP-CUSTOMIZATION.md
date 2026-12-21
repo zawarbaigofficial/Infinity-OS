@@ -45,9 +45,15 @@ Defaults written into the rootfs:
 - Icon pack: `Zorin`
 - Cursor: `Adwaita`, 24 px
 - Window theme: `Infinity` (labwc, `rust-os/desktop/labwc/themes/Infinity/labwc/themerc`)
-- Shell: Infinity Desktop (Rust, egui), dark navy with cyan accent and rounded
-  corners. The taskbar has a centered Start button, search and pinned apps, plus
-  a live window list from the `wlr-foreign-toplevel-management` Wayland protocol.
+- Shell: Infinity Desktop background + Infinity Panel (Rust, egui), dark navy
+  with cyan accent and rounded corners. The desktop background is an
+  always-on-bottom window; the taskbar is an always-on-top window pinned to the
+  bottom strip, which labwc reserves with `<margin bottom="56">`. The taskbar
+  has a Start button, search and pinned apps, plus a live window list from the
+  `wlr-foreign-toplevel-management` Wayland protocol. The Start menu, quick
+  settings, network panel, window menu, toasts and **This PC** (disks) are
+  separate always-on-top popup windows (`infinity-panel --start`, `--quick`,
+  `--network`, `--windowmenu`, `--toast`, `--drives`).
 
 ## Live theme synchronization
 
@@ -87,11 +93,19 @@ decorations/menus.
 
 ## Window management and shortcuts
 
-labwc (Wayland, XWayland enabled) handles windows. `rust-os/desktop/labwc/rc.xml`:
+labwc 0.9 (Wayland, XWayland enabled with persistence) handles windows.
+`rust-os/desktop/labwc/rc.xml` is a template: `infinity-session.sh` detects the
+connected display mode and writes `~/.config/labwc/rc.xml` with the `@...@`
+placeholders filled (screen size, taskbar strip, popup positions). The file
+sets `<decoration>server</decoration>`, `<maximizedDecoration>titlebar`,
+titlebar layout `icon:iconify,max,close`, libinput category `touchpad` with
+tap-to-click, and the window rules for the desktop (always-on-bottom), the
+taskbar/popups (always-on-top, skip taskbar/switcher) and our own apps that
+need a server titlebar.
 
 | Shortcut | Action |
 | --- | --- |
-| `Super` | Open Start menu (handled by the desktop shell) |
+| `Super+Space` | Open Start menu (`infinity-panel --start`) |
 | `Super+Return` | Infinity Terminal |
 | `Super+N` | Infinity Notepad |
 | `Super+F` | Infinity Files |
@@ -108,10 +122,14 @@ labwc (Wayland, XWayland enabled) handles windows. `rust-os/desktop/labwc/rc.xml
 | `Super+1..4` / `Super+Shift+1..4` | Switch workspace / move window to workspace |
 | `Print`, `Alt+Print`, `Super+Shift+S` | Screenshot with `grim` |
 
-The taskbar's left side lists real open windows. Click a window to focus it,
-middle-click to close it, or right-click for Switch/Restore, Minimize,
-Maximize and Close. Drag desktop icons to reorder them; the order is saved in
-`~/.config/infinity-desktop/desktop_order.conf`.
+The taskbar lists real open windows on its left side (or after the pinned apps
+when left-aligned). Click a window to focus it (or minimize the active one),
+middle-click to close it, or right-click for Switch/Restore, Minimize, Maximize
+and Close. Drag desktop icons to any grid cell to reorder them; the order is
+saved in `~/.config/infinity-desktop/desktop_order.conf`. **This PC** on the
+desktop lists disks and partitions from `lsblk` and mounts/unmounts them with
+`udisksctl` (udisks2 is installed in the rootfs together with ntfs-3g and
+exfatprogs).
 
 ## Infinity Notepad
 
@@ -134,9 +152,27 @@ Maximize and Close. Drag desktop icons to reorder them; the order is saved in
 | --- | --- |
 | `/home/live/.config/infinity-desktop/settings.conf` | Wallpaper, accent, GTK/icon/cursor theme, theme mode, taskbar layout, sidebar mode, UI scale, timezone, keyboard, privacy |
 | `/home/live/.config/infinity-desktop/desktop_order.conf` | Desktop icon order |
-| `/home/live/.config/labwc/rc.xml` | Workspaces, shortcuts, window rules, libinput |
+| `/usr/share/infinity/labwc/rc.xml` | labwc rc.xml template with `@...@` placeholders (screen size, taskbar strip, popup positions) |
+| `/home/live/.config/labwc/rc.xml` | Generated at boot by `infinity-session.sh` from that template; workspaces, shortcuts, window rules, margin, libinput |
 | `/home/live/.config/labwc/environment` | Keyboard layout, cursor theme and size |
 | `/home/live/.config/labwc/themerc-override` | labwc colours written by Settings |
 | `/home/live/.local/share/themes/Infinity/labwc/themerc` | User copy of the Infinity window theme |
 | `/home/live/.config/gtk-3.0/settings.ini`, `gtk-4.0/settings.ini` | GTK theming |
 | `/etc/infinity/privacy.conf` | Camera, microphone and location policy |
+
+## Desktop processes
+
+| Binary | Window app_id | Role |
+| --- | --- | --- |
+| `infinity-desktop` | `infinity-desktop` | Fullscreen background: wallpaper, shortcuts, drag-and-drop, desktop context menu. Always-on-bottom layer |
+| `infinity-panel` | `infinity-taskbar` | Taskbar: Start button, search, pinned apps, open windows, tray, clock. Always-on-top, pinned to the bottom strip |
+| `infinity-panel --start` | `infinity-start` | Start menu popup |
+| `infinity-panel --quick` | `infinity-quick` | Quick settings popup |
+| `infinity-panel --network` | `infinity-network` | Network & Wi-Fi popup |
+| `infinity-panel --windowmenu` | `infinity-windowmenu` | Per-window actions popup |
+| `infinity-panel --toast` | `infinity-toast` | Notification popup (no focus steal) |
+| `infinity-panel --drives` | `infinity-drives` | This PC: disks, partitions, mount/unmount/open |
+
+Popup windows close themselves on Escape, after clicking an action, or shortly
+after they lose focus; the taskbar toggles them through pid files in
+`$XDG_RUNTIME_DIR/infinity-panel-<mode>.pid`.

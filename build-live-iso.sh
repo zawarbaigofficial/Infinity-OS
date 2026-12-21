@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Infinity OS 1.0 Beta 3 — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
+# Infinity OS 1.0 Beta — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
 #
 # Builds a bootable UEFI + BIOS ISO in a few minutes instead of bootstrapping
 # and apt-installing a full Ubuntu system:
@@ -34,7 +34,7 @@ LIMINE_DIR="${BUILD_DIR}/limine"
 APPS_DIR="${APPS_DIR:-${BUILD_DIR}/apps}"
 DISTRO_SUITE="${DISTRO_SUITE:-resolute}"
 MIRROR="${MIRROR:-http://archive.ubuntu.com/ubuntu}"
-ISO_NAME="${ISO_NAME:-infinity-os-1.0.0-beta.3-x86_64-live.iso}"
+ISO_NAME="${ISO_NAME:-infinity-os-1.0.0-beta-x86_64-live.iso}"
 MAINLINE_KERNEL="${MAINLINE_KERNEL:-7.3.9}"
 KERNEL_BASE_URL="${KERNEL_BASE_URL:-https://kernel.ubuntu.com/mainline}"
 
@@ -170,6 +170,7 @@ install_rootfs_packages() {
     polkitd locales gdisk parted dosfstools \
     fdisk efibootmgr initramfs-tools grub-common grub2-common \
     grub-efi-amd64-bin grub-pc-bin \
+    labwc cage seatd udisks2 ntfs-3g exfatprogs \
     pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils bluez; do
     if ! chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
         apt-get install -y --no-install-recommends "${pkg}" >/dev/null 2>&1; then
@@ -661,7 +662,11 @@ fi
 BASHEOF
   printf '\nif [ -f /etc/profile.d/infinity-shell.sh ]; then . /etc/profile.d/infinity-shell.sh; fi\n' >> "${ROOTFS}/root/.bashrc"
 
-  cp "${RUST_DIR}/desktop/labwc/rc.xml" "${home}/.config/labwc/rc.xml"
+  # labwc configuration template: infinity-session fills in the screen-size
+  # placeholders at boot (taskbar strip, popup positions, margin) and writes
+  # ~/.config/labwc/rc.xml for the desktop user.
+  install -Dm0644 "${RUST_DIR}/desktop/labwc/rc.xml" \
+    "${ROOTFS}/usr/share/infinity/labwc/rc.xml"
   # Infinity theme for labwc window decorations, menus and workspace switcher.
   mkdir -p "${ROOTFS}/usr/share/themes/Infinity/labwc"
   install -Dm0644 "${RUST_DIR}/desktop/labwc/themes/Infinity/labwc/themerc" \
@@ -785,13 +790,15 @@ MIMEEOF
   # labwc runs autostart with WAYLAND_DISPLAY set, so GUI apps start only
   # once the compositor is really up.
   cat > "${home}/.config/labwc/autostart" <<'EOF'
-# Native Rust desktop shell: wallpaper, taskbar, desktop icons, Start menu.
-# One instance only: a compositor restart must not stack two desktops.
+# Native Rust desktop: the background (wallpaper, shortcuts) is an
+# always-on-bottom window; the taskbar and its popups are always-on-top
+# windows. One instance each: a compositor restart must not stack two.
 if ! pgrep -x infinity-desktop >/dev/null 2>&1; then
   infinity-desktop >/tmp/infinity-desktop.log 2>&1 < /dev/null &
 fi
-# Also show its early output on the serial console for CI logs.
-( sleep 6; cat /tmp/infinity-desktop.log > /dev/ttyS0 2>/dev/null || true ) &
+if ! pgrep -x infinity-panel >/dev/null 2>&1; then
+  infinity-panel >/tmp/infinity-panel.log 2>&1 < /dev/null &
+fi
 EOF
   chmod 0755 "${home}/.config/labwc/autostart"
 
@@ -893,25 +900,21 @@ install_apps() {
   # Native Rust desktop shell (egui/eframe): wallpaper, taskbar, Start menu,
   # Wi-Fi panel and the integrated Infinity Terminal.
   install_binary "${bin}/infinity-desktop" "/usr/bin/infinity-desktop"
+  # Always-on-top taskbar and popup windows (Start menu, quick settings,
+  # network panel, window menu, toast, This PC disk list).
+  install_binary "${bin}/infinity-panel" "/usr/bin/infinity-panel"
   # Real compositor-managed terminal window (snap, maximize, Alt+Tab).
   install_binary "${bin}/infinity-terminal" "/usr/bin/infinity-terminal"
   install_binary "${bin}/infinity-settings" "/usr/bin/infinity-settings"
+  # Setuid power helper: the desktop user has no systemd/logind to power off.
+  install_binary "${bin}/infinity-power" "/usr/bin/infinity-power"
+  chmod 4755 "${ROOTFS}/usr/bin/infinity-power" 2>/dev/null || true
 
-  # Consistent Windows 11 style icons for every app. The original upstream
-  # icons (Brave, Infinity File Manager, Infinity Task Manager) are installed
-  # from their packages below and win at runtime; these are the bundled icons.
-  local icon_pair asset name
-  for icon_pair in "infinity-terminal:infinity-terminal" "files:infinity-file-manager" \
-    "brave:brave-browser" "monitor:infinity-task-manager" "network:infinity-network" \
-    "notepad:infinity-notepad" "software:software-store" "settings:infinity-settings" \
-    "screenshot:infinity-screenshot" \
-    "thispc:infinity-thispc" "trash:infinity-trash"; do
-    asset="${icon_pair%%:*}"
-    name="${icon_pair#*:}"
-    [ -f "${RUST_DIR}/crates/infinity-desktop/assets/${asset}.png" ] || continue
-    install -Dm0644 "${RUST_DIR}/crates/infinity-desktop/assets/${asset}.png" \
-      "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/${name}.png"
-  done
+  # The shell loads the original system icons at runtime (Brave, GNOME
+  # Software, Infinity File Manager, Infinity Task Manager). The PNG files
+  # compiled into the binary are only a fallback: do not install them under
+  # the real icon names, or they hide the original artwork (for example the
+  # Brave lion). Only the Notepad icon is installed for other apps/themes.
   install -Dm0644 "${RUST_DIR}/crates/infinity-desktop/assets/notepad.png" \
     "${ROOTFS}/usr/share/icons/hicolor/512x512/apps/infinity-notepad.png"
 

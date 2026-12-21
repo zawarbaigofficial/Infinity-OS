@@ -27,14 +27,23 @@ Rules:
 
 ## Current state
 
-- **Version:** `1.0.0-beta.3` (Infinity-OS 1.0 Beta 3). ISO name pattern
-  `infinity-os-1.0.0-beta.3-x86_64-live.iso`.
+- **Version:** `1.0.0-beta` (Infinity-OS 1.0 Beta). ISO name
+  `infinity-os-1.0.0-beta-x86_64-live.iso`. One rolling beta release: the tag is
+  always `v1.0.0-beta`; the release job deletes every older release and tag
+  (including `v1.0.0-beta.2` / `v1.0.0-beta.3`) before it publishes.
 - **Base:** Ubuntu 26.04 LTS (`resolute`) root file system, APT sources for
   `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`.
-- **Desktop:** labwc (Wayland) with XWayland, `infinity-desktop` in egui/eframe
-  0.29 on top of labwc, Limine hybrid UEFI + BIOS boot, pinned mainline kernel
-  `7.3.9`. The desktop runs as the desktop user via `setpriv` (services start
-  as root first).
+- **Desktop:** labwc 0.9.3 (Wayland, from rootfs packages) with XWayland and
+  XWayland persistence, `infinity-desktop` (fullscreen always-on-bottom
+  background: wallpaper, shortcuts, context menu) + `infinity-panel`
+  (always-on-top taskbar and popup windows `--start`, `--quick`, `--network`,
+  `--windowmenu`, `--toast`, `--drives`) in egui/eframe 0.29. `rc.xml` is a
+  template filled by `infinity-session.sh` for the connected display mode;
+  `<margin bottom="56">` keeps apps above the taskbar. Server-side window
+  decorations (`icon:iconify,max,close`), touchpad libinput category
+  `touchpad` with tap-to-click, `/usr/bin/infinity-power` setuid power helper.
+  Limine hybrid UEFI + BIOS boot, pinned mainline kernel `7.3.9`. The desktop
+  runs as the desktop user via `setpriv` (services start as root first).
 - **Last passing workflow:** run 45 (`7b2c770`), QEMU boot test passed and the
   release job published **Infinity-OS 1.0 Beta** (`v1.0.0-beta`, prerelease).
   That release is replaced by the next main build (Beta 2).
@@ -66,8 +75,9 @@ Rules:
     Updates, About): implemented, not viewed on a display.
   - Wallpaper presets, custom wallpaper, accent colours, desktop icons, desktop
     right-click menu, screenshots: implemented, not viewed on a display.
-  - Labwc window rules for Task Manager, File Manager, Settings, Notepad and
-    Software: configured, not visually verified.
+  - Labwc window rules: desktop always-on-bottom, taskbar + popups
+    always-on-top and pinned, own apps get server titlebars; configured in the
+    rc.xml template, not visually verified on hardware yet.
   - Wayland session and XWayland for Wine: done. Xwayland runs without GLAMOR
     in software mode. Waydroid is not preinstalled (needs a binder kernel).
   - Real terminal window (`infinity-terminal`), four workspaces, quick settings
@@ -101,6 +111,54 @@ Rules:
 - Add binder-enabled kernel variant for Waydroid only with agreement.
 
 ## Work log
+
+### 2026-12-21 — Beta laptop fixes: labwc 0.9, panel split, touchpad, icons, disks, docs for contributors
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending`
+- **Changed:** Fixed the Beta 3 failures reported from a Dell laptop. Root
+  causes: (1) the session copied the CI host's labwc 0.7.1 instead of Ubuntu
+  26.04's 0.9.3, so labwc died when lazy Xwayland closed after 30 s idle and
+  the restart loop followed; (2) the desktop shell was a raised maximized
+  window and hid apps / made shortcuts look dead; (3) `SnapToRegion` app rules
+  and missing server decorations gave start-menu-sized windows with no
+  window buttons; (4) rc.xml used libinput category `touch` (touchscreen)
+  instead of `touchpad`; (5) bundled fallback PNGs were installed over the
+  real system icons (fake Brave icon); (6) power buttons called `reboot(2)` as
+  a normal user. New architecture: `infinity-desktop` is a fullscreen
+  always-on-bottom background; new `infinity-panel` binary is an always-on-top
+  taskbar plus popup windows (`--start`, `--quick`, `--network`,
+  `--windowmenu`, `--toast`, `--drives` = This PC disks via lsblk +
+  udisksctl); `rc.xml` became a template with `@...@` tokens filled by
+  `infinity-session.sh` from DRM sysfs (taskbar strip, popup positions,
+  `<margin bottom=56>`); window rules request server decorations for
+  `infinity-*`, `*notepad*`, `*file-manager*`, `*task-manager*`; desktop icons
+  use a multi-column grid with drag reorder; new setuid `infinity-power` bin;
+  rootfs loop now installs `labwc cage seatd udisks2 ntfs-3g exfatprogs`;
+  session exports `NO_AT_BRIDGE=1`, `GTK_A11Y=none`, WebKitGTK env vars and
+  starts a session D-Bus; bundled icon install loop removed; release is one
+  rolling `v1.0.0-beta` (no numbered beta tags); added `CONTRIBUTING.md`, PR
+  and issue templates, updated README, AGENTS.md, DESKTOP-CUSTOMIZATION.md,
+  rust-os/README.md and release notes.
+- **Files:** `rust-os/crates/infinity-desktop/src/{apps.rs,main.rs,lib.rs,system.rs,bin/infinity-panel.rs}`,
+  `rust-os/crates/infinity-desktop/Cargo.toml`,
+  `rust-os/crates/infinity-control/src/{settings.rs,bin/infinity-power.rs}`,
+  `rust-os/crates/infinity-control/Cargo.toml`,
+  `rust-os/crates/infinity-init/src/main.rs`, `rust-os/desktop/labwc/rc.xml`,
+  `rust-os/desktop/infinity-session.sh`, `build-live-iso.sh`, `RELEASE`,
+  `.github/workflows/build-live-iso.yml`, `rust-os/Cargo.toml`,
+  `docs/RELEASE-NOTES-1.0-BETA.md`, `CONTRIBUTING.md`,
+  `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/*`, `README.md`,
+  `AGENTS.md`, `docs/DESKTOP-CUSTOMIZATION.md`, `rust-os/README.md`.
+- **Checked:** `cargo check --workspace` (exit 0, two warnings fixed),
+  `sh -n`/`bash -n` on the session and build scripts, `rc.xml` XML parse,
+  YAML parse of the workflow, shell calculation of the rc.xml tokens.
+- **Not checked:** No display or real hardware here: the ISO was not built
+  locally and the new taskbar, Start menu, popups, window titlebars, touchpad
+  tap, icons, disks and power helper were not viewed running. Only the CI
+  QEMU boot test and a real laptop test can confirm the Beta fixes.
+- **Next:** Watch the CI run for this push (ISO build + QEMU boot + release
+  job replacing `v1.0.0-beta.3` with `v1.0.0-beta`); then test on the Dell
+  laptop and report anything that still fails.
 
 ### 2026-12-21 — Beta 3 CI run 47 passed; release v1.0.0-beta.3 published
 - **Agent:** Codebuff / Buffy

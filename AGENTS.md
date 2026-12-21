@@ -38,8 +38,8 @@ straight into a native Rust desktop on Wayland (labwc), on top of an Ubuntu
 
 | Path | Purpose |
 | --- | --- |
-| `rust-os/crates/infinity-desktop/` | Native Rust desktop shell (egui/eframe): icons, taskbar, Start menu, network panel, context menu, wallpaper, clock, battery, terminal |
-| `rust-os/crates/infinity-control/` | `infinity-settings` binary (Infinity Store was removed; Software is GNOME Software) |
+| `rust-os/crates/infinity-desktop/` | Native Rust desktop (egui/eframe): `infinity-desktop` background window (wallpaper, shortcuts, context menu), `infinity-panel` taskbar + popup windows (Start menu, quick settings, network, window menu, toast, This PC), `infinity-terminal`; shared modules in `src/lib.rs` + `src/apps.rs` |
+| `rust-os/crates/infinity-control/` | `infinity-settings` binary and `infinity-power` setuid power helper (Infinity Store was removed; Software is GNOME Software) |
 | `rust-os/crates/infinity-init/` | PID 1 init for the live system |
 | `rust-os/crates/udev-rs/` | Hardware/udev probe |
 | `rust-os/desktop/` | Live session script (`infinity-session.sh`), disk installer (`infinity-install.sh`), labwc config (`labwc/rc.xml`), `infinity-screenshot.sh`, `time-sync.sh` |
@@ -80,9 +80,11 @@ python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/
   It reads the root `RELEASE` file (`tag=`, `name=`, `notes=`, `prerelease=`);
   change that file for the next version. The workflow has no `v*` tag trigger,
   because the job creates the tag itself.
-- Version `1.0.0-beta.3` is the public name **Infinity-OS 1.0 Beta 3**
-  (replaces `v1.0.0-beta.2`). Keep the workspace version, `infinity-init` banner
-  and default `ISO_NAME` in step.
+  - The public release is one rolling beta: version `1.0.0-beta`, tag
+    `v1.0.0-beta`, name **Infinity-OS 1.0 Beta**. Do **not** create numbered beta
+    tags (no beta.2, beta.3, ...): the release job deletes every older release
+    and tag before it creates `v1.0.0-beta`. Keep the workspace version,
+    `infinity-init` banner and default `ISO_NAME` in step.
 - Files matching `**.md` do not trigger the ISO workflow.
 
 ## Hard-won rules
@@ -105,12 +107,35 @@ python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/
 - **Infinity Store is removed.** Do not add `infinity-store` back. Software is
   Ubuntu's `gnome-software` with PackageKit/APT and Flatpak only. Snap is not
   supported: do not install `snapd` or `gnome-software-plugin-snap`.
-- **The desktop shell is a borderless maximized window, not a fullscreen
-  toplevel.** A fullscreen shell stays above app windows in labwc. Keep
-  `with_maximized(true)` and the `infinity-desktop` labwc rule.
+- **Window stacking is layered, not lowered.** `infinity-desktop` is a
+  fullscreen borderless window that must stay in the **always-on-bottom** layer
+  (window rule action `ToggleAlwaysOnBottom`); a lowered normal window gets
+  raised again when the desktop is clicked, and app windows then open behind
+  it. The taskbar and all popups are separate **always-on-top** windows from
+  `infinity-panel`; do not draw the taskbar or menus inside the desktop window
+  (they would be hidden behind app windows).
+- **The taskbar strip is reserved by labwc.** `rc.xml` is a template with
+  `@SCREEN_W@`/`@Y_TASKBAR@`... placeholders; `infinity-session.sh` fills it for
+  the connected display mode and writes `~/.config/labwc/rc.xml`. It keeps
+  `<margin bottom="56">` so normal and maximized app windows stop above the
+  taskbar, and pins `infinity-taskbar`/popup windows with `MoveTo`/`ResizeTo` +
+  `ToggleAlwaysOnTop`. Keep the placeholders and keep the taskbar height (56)
+  in sync with `apps::TASKBAR_H` and the popup sizes in `infinity-panel.rs`.
+- **No `SnapToRegion` rules for app windows.** They made apps jump to a near
+  fullscreen region and hid titlebar buttons. Let new windows cascade.
+- **labwc comes from the rootfs packages**, not the build host. The rootfs
+  optional package loop installs `labwc` (Ubuntu 26.04 ships 0.9.x) so
+  Xwayland persistence and `<margin>` work; the host copy (0.7.1 on the CI
+  runner) must only be a fallback. Do not remove `labwc` from that list.
+- **Touchpad tuning uses `category="touchpad"`** in rc.xml. `touch` is for
+  touchscreens and `mouse` is not a labwc category (`non-touch` is).
 - **Icons are pre-sized textures.** The shell resizes original PNG icons to
   the exact pixel size with Lanczos3 (`src/icons.rs`); do not go back to
-  painting large images directly with bilinear scaling.
+  painting large images directly with bilinear scaling. Do not install the
+  bundled fallback PNGs under real system icon names (`brave-browser`, ...):
+  they hide the original icons shipped by Brave/GNOME Software.
+- **Pull requests are welcome.** Keep `CONTRIBUTING.md`, the PR/issue templates
+  and the `WORKING.md` rule current when the workflow changes.
 - **Theme sources are remote.** Zorin GTK/icon themes are cloned at build time;
   the default GTK theme is `ZorinBlue-Dark` with `Zorin` icons. See
   `docs/DESKTOP-CUSTOMIZATION.md`.

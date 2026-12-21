@@ -1263,8 +1263,8 @@ impl SettingsApp {
 
     fn draw_about(&mut self, ui: &mut egui::Ui) {
         section_title(ui, "About Infinity OS", "A real Linux desktop built on Ubuntu 26.04 LTS");
-        card(ui, "Infinity OS 1.0 Beta 3", |ui| {
-            ui.label("Desktop: Infinity Desktop (native Rust + egui on Wayland/labwc)");
+        card(ui, "Infinity OS 1.0 Beta", |ui| {
+            ui.label("Desktop: Infinity Desktop background + Infinity Panel taskbar (native Rust + egui on Wayland/labwc 0.9)");
             ui.label(format!("Base: {}", os_pretty_name()));
             ui.label(format!("Kernel: {}", read_trim("/proc/sys/kernel/osrelease")));
             ui.label("Browser: Brave (default)");
@@ -1301,12 +1301,16 @@ fn monospace(ui: &mut egui::Ui, text: &str) {
 }
 
 /// Add or replace the <libinput> block in labwc rc.xml.
+///
+/// Categories follow labwc 0.9: `touchpad` matches laptop trackpads (this is
+/// where tap-to-click applies), `non-touch` matches mice and `touch` would
+/// only match touchscreens/drawing tablets.
 fn update_libinput(rc: &str, natural: bool, tap: bool) -> String {
+    let yn = |v: bool| if v { "yes" } else { "no" };
     let block = format!(
-        "  <libinput>\n    <device category=\"touch\">\n      <naturalScroll>{}</naturalScroll>\n      <tap>{}</tap>\n    </device>\n    <device category=\"mouse\">\n      <naturalScroll>{}</naturalScroll>\n    </device>\n  </libinput>\n",
-        if natural { "yes" } else { "no" },
-        if tap { "yes" } else { "no" },
-        if natural { "yes" } else { "no" }
+        "  <libinput>\n    <device>\n      <naturalScroll>{n}</naturalScroll>\n    </device>\n    <device category=\"touchpad\">\n      <naturalScroll>{n}</naturalScroll>\n      <tap>{t}</tap>\n      <tapAndDrag>yes</tapAndDrag>\n      <dragLock>no</dragLock>\n      <disableWhileTyping>yes</disableWhileTyping>\n    </device>\n    <device category=\"non-touch\">\n      <naturalScroll>{n}</naturalScroll>\n    </device>\n  </libinput>\n",
+        n = yn(natural),
+        t = yn(tap)
     );
     if let Some(start) = rc.find("<libinput>") {
         if let Some(rel_end) = rc[start..].find("</libinput>") {

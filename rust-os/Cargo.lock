@@ -1657,7 +1657,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-control"
-version = "1.0.0-beta.3"
+version = "1.0.0-beta"
 dependencies = [
  "eframe",
  "egui_extras",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-desktop"
-version = "1.0.0-beta.3"
+version = "1.0.0-beta"
 dependencies = [
  "eframe",
  "egui_extras",
@@ -1679,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-init"
-version = "1.0.0-beta.3"
+version = "1.0.0-beta"
 dependencies = [
  "nix",
 ]
@@ -3309,7 +3309,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "udev-rs"
-version = "1.0.0-beta.3"
+version = "1.0.0-beta"
 
 [[package]]
 name = "uds_windows"

@@ -25,6 +25,14 @@ export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export XDG_DATA_DIRS=/usr/local/share:/usr/share
 export XDG_CONFIG_DIRS=/etc/xdg
 export INFINITY_SESSION_LOG=1
+# No AT-SPI accessibility bus and no bwrap sandbox on this session: GTK and
+# WebKitGTK (Infinity Notepad, Infinity Task Manager) apps start without
+# waiting for services that are not running.
+export NO_AT_BRIDGE=1
+export GTK_A11Y=none
+export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+export WEBKIT_DISABLE_COMPOSITING_MODE=1
 # Do NOT set WAYLAND_DISPLAY here: labwc must create the real DRM/Wayland
 # backend itself. It exports WAYLAND_DISPLAY to every app it starts.
 
@@ -75,6 +83,84 @@ if [ "$DESKTOP_UID" != 0 ]; then
 fi
 log "desktop user ${DESKTOP_USER} (uid ${DESKTOP_UID}), home ${DESKTOP_HOME}"
 
+# labwc configuration: fill the screen-size placeholders in the rc.xml
+# template so the taskbar and popup windows are pinned to this screen, and
+# the bottom taskbar strip is reserved by <margin>.
+prepare_labwc_config() {
+  template=/usr/share/infinity/labwc/rc.xml
+  if [ ! -r "$template" ]; then
+    log "warning: labwc rc.xml template ${template} is missing"
+    return 0
+  fi
+  SCREEN_W=1366
+  SCREEN_H=768
+  for status in /sys/class/drm/card*-*/status; do
+    [ -r "$status" ] || continue
+    [ "$(cat "$status" 2>/dev/null)" = "connected" ] || continue
+    modes="${status%/status}/modes"
+    [ -r "$modes" ] || continue
+    mode="$(head -n1 "$modes" 2>/dev/null | tr -d ' \r')"
+    case "$mode" in
+      *x*)
+        w="${mode%x*}"
+        h="${mode#*x}"
+        case "${w}${h}" in ''|*[!0-9]*) continue ;; esac
+        if [ "$w" -ge 640 ] && [ "$w" -le 7680 ] && [ "$h" -ge 480 ] && [ "$h" -le 4320 ]; then
+          SCREEN_W="$w"
+          SCREEN_H="$h"
+          break
+        fi
+        ;;
+    esac
+  done
+  TASKBAR_H=56
+  Y_TASKBAR=$((SCREEN_H - TASKBAR_H))
+  START_W=536
+  START_H=486
+  X_START=$(( (SCREEN_W - START_W) / 2 ))
+  Y_START=$(( Y_TASKBAR - 12 - START_H ))
+  QUICK_W=344
+  QUICK_H=448
+  X_QUICK=$(( SCREEN_W - QUICK_W - 14 ))
+  Y_QUICK=$(( Y_TASKBAR - 12 - QUICK_H ))
+  NETWORK_W=356
+  NETWORK_H=438
+  X_NETWORK=$(( SCREEN_W - NETWORK_W - 14 ))
+  Y_NETWORK=$(( Y_TASKBAR - 12 - NETWORK_H ))
+  Y_WINDOWMENU=$(( Y_TASKBAR - 170 ))
+  X_TOAST=$(( SCREEN_W - 360 - 14 ))
+  Y_TOAST=$(( Y_TASKBAR - 10 - 54 ))
+  X_DRIVES=$(( (SCREEN_W - 440) / 2 ))
+  Y_DRIVES=$(( Y_TASKBAR - 12 - 380 ))
+  # Keep popups on screen on small displays.
+  [ "$Y_START" -lt 0 ] && Y_START=0
+  [ "$Y_QUICK" -lt 0 ] && Y_QUICK=0
+  [ "$Y_NETWORK" -lt 0 ] && Y_NETWORK=0
+  [ "$Y_DRIVES" -lt 0 ] && Y_DRIVES=0
+  [ "$X_QUICK" -lt 0 ] && X_QUICK=0
+  [ "$X_NETWORK" -lt 0 ] && X_NETWORK=0
+  [ "$X_TOAST" -lt 0 ] && X_TOAST=0
+  labwc_dir="${DESKTOP_HOME}/.config/labwc"
+  mkdir -p "$labwc_dir"
+  sed -e "s/@SCREEN_W@/${SCREEN_W}/g" -e "s/@SCREEN_H@/${SCREEN_H}/g" \
+    -e "s/@TASKBAR_H@/${TASKBAR_H}/g" -e "s/@Y_TASKBAR@/${Y_TASKBAR}/g" \
+    -e "s/@X_START@/${X_START}/g" -e "s/@Y_START@/${Y_START}/g" \
+    -e "s/@START_W@/${START_W}/g" -e "s/@START_H@/${START_H}/g" \
+    -e "s/@X_QUICK@/${X_QUICK}/g" -e "s/@Y_QUICK@/${Y_QUICK}/g" \
+    -e "s/@QUICK_W@/${QUICK_W}/g" -e "s/@QUICK_H@/${QUICK_H}/g" \
+    -e "s/@X_NETWORK@/${X_NETWORK}/g" -e "s/@Y_NETWORK@/${Y_NETWORK}/g" \
+    -e "s/@NETWORK_W@/${NETWORK_W}/g" -e "s/@NETWORK_H@/${NETWORK_H}/g" \
+    -e "s/@Y_WINDOWMENU@/${Y_WINDOWMENU}/g" \
+    -e "s/@X_TOAST@/${X_TOAST}/g" -e "s/@Y_TOAST@/${Y_TOAST}/g" \
+    -e "s/@X_DRIVES@/${X_DRIVES}/g" -e "s/@Y_DRIVES@/${Y_DRIVES}/g" \
+    "$template" > "${labwc_dir}/rc.xml.tmp" && mv "${labwc_dir}/rc.xml.tmp" "${labwc_dir}/rc.xml"
+  if [ "$DESKTOP_UID" != 0 ]; then
+    chown -R "$DESKTOP_UID:$DESKTOP_GID" "${DESKTOP_HOME}/.config" 2>/dev/null || true
+  fi
+  log "labwc config prepared for ${SCREEN_W}x${SCREEN_H} (taskbar ${TASKBAR_H}px)"
+}
+prepare_labwc_config
+
 # Run a command as the desktop user. setpriv keeps the exported environment;
 # when it is missing or the user is root, run directly.
 RUN_AS_USER=0
@@ -111,6 +197,11 @@ fi
 export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
 if command -v dbus-daemon >/dev/null 2>&1 && [ ! -S "${XDG_RUNTIME_DIR}/bus" ]; then
   start_compositor_cmd dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS" >/tmp/session-dbus.log 2>&1 || true
+fi
+if [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
+  log "session bus ready (${DBUS_SESSION_BUS_ADDRESS})"
+else
+  log "warning: session bus socket missing: $(cat /tmp/session-dbus.log 2>/dev/null | tr '\n' ' ')"
 fi
 
 # udev: libinput (labwc input) and DRM only list devices when the udev
@@ -220,6 +311,15 @@ for pk in /usr/libexec/packagekitd /usr/lib/packagekit/packagekitd /usr/lib/pack
   if [ -x "$pk" ]; then
     "$pk" >/tmp/packagekitd.log 2>&1 &
     log "packagekitd started ($pk)"
+    break
+  fi
+done
+# udisksd: mounts and unmounts internal disks and USB sticks for the "This
+# PC" disk list (there is no systemd to activate it on demand).
+for pk in /usr/libexec/udisks2/udisksd /usr/lib/udisks2/udisksd; do
+  if [ -x "$pk" ]; then
+    "$pk" >/tmp/udisksd.log 2>&1 &
+    log "udisksd started ($pk)"
     break
   fi
 done
@@ -346,6 +446,13 @@ else
   fi
 fi
 
+# Stop every Infinity desktop process (background, taskbar, popup windows).
+stop_desktop() {
+  pkill -x infinity-panel 2>/dev/null || true
+  pkill -x infinity-desktop 2>/dev/null || true
+  rm -f "${XDG_RUNTIME_DIR}"/infinity-panel-*.pid 2>/dev/null || true
+}
+
 # Launch the compositor in its own session (setsid keeps it away from the
 # console terminal signals), log its full output, and restart it if it exits.
 # Two quick exits in a row return 1 so the caller can fall back to cage.
@@ -382,8 +489,9 @@ run_compositor() {
       return 1
     fi
     log "${name} exited with status ${rc} after ${elapsed}s; restarting in 2 s"
-    # Do not leave an old desktop shell behind for the next compositor.
-    pkill -x infinity-desktop 2>/dev/null || true
+    # Do not leave an old desktop shell, taskbar or popup behind for the
+    # next compositor.
+    stop_desktop
     sleep 2
   done
 }
@@ -394,7 +502,7 @@ if command -v labwc >/dev/null 2>&1; then
 fi
 
 log "labwc unavailable or unstable, falling back to cage + infinity-desktop"
-pkill -x infinity-desktop 2>/dev/null || true
+stop_desktop
 if command -v cage >/dev/null 2>&1; then
   run_compositor cage cage -s -- infinity-desktop || true
 fi

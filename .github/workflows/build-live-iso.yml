@@ -241,7 +241,7 @@ jobs:
             echo "publish=true"
             echo "tag=${tag}"
             echo "name=${name}"
-            echo "notes=${notes:-docs/RELEASE-NOTES-1.0-BETA-3.md}"
+            echo "notes=${notes:-docs/RELEASE-NOTES-1.0-BETA.md}"
             echo "prerelease=${pre:-true}"
           } >> "$GITHUB_OUTPUT"
 
@@ -263,7 +263,9 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh release-assets
-          # Remove every older release (and its tag), so only the new beta stays.
+          # Remove every older release (and its tag), so only this beta stays.
+          # `gh release delete --cleanup-tag` also removes tags such as
+          # v1.0.0-beta.3, so no numbered beta tag remains.
           existing="$(gh release list --limit 100 --json tagName --jq '.[].tagName' || true)"
           while IFS= read -r old; do
             [ -n "${old}" ] || continue

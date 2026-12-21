@@ -95,6 +95,30 @@ pub fn load_prefs() -> DesktopPrefs {
     }
 }
 
+/// Preferred mode of the first connected DRM output, for example "1366 × 768".
+pub fn screen_mode() -> String {
+    if let Ok(entries) = fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            let status = fs::read_to_string(dir.join("status")).unwrap_or_default();
+            if status.trim() != "connected" {
+                continue;
+            }
+            let modes = fs::read_to_string(dir.join("modes")).unwrap_or_default();
+            if let Some(mode) = modes.lines().next() {
+                if let Some((w, h)) = mode.trim().split_once('x') {
+                    if w.parse::<u32>().ok().filter(|v| *v >= 640).is_some()
+                        && h.parse::<u32>().ok().filter(|v| *v >= 480).is_some()
+                    {
+                        return format!("{w} × {h}");
+                    }
+                }
+            }
+        }
+    }
+    "Display".to_string()
+}
+
 pub struct BatteryInfo {
     pub percent: Option<u32>,
     pub status: String,

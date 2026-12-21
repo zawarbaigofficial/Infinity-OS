@@ -8,6 +8,10 @@ license.workspace = true
 name = "infinity-settings"
 path = "src/settings.rs"
 
+[[bin]]
+name = "infinity-power"
+path = "src/bin/infinity-power.rs"
+
 [dependencies]
 eframe = "0.29"
 egui_extras = { version = "0.29", features = ["image"] }
