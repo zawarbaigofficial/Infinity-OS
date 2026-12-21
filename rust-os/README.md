@@ -12,7 +12,13 @@ The native parts of Infinity OS. Everything here is Rust and x86_64 Linux.
 
 App icons live in `crates/infinity-desktop/assets/` (terminal, files, Brave, Task
 Manager, Notepad, Software, Settings, Network, Screenshot, This PC, Recycle Bin).
-The taskbar window list uses `wlr-foreign-toplevel-management` (`src/windows.rs`).
+`src/icons.rs` prefers the original PNG icons installed on the system (Brave,
+Infinity File Manager, Infinity Task Manager, GNOME Software, ...), falls back
+to the bundled icons and resizes every icon with Lanczos3 to the exact pixel
+size it is drawn at, so icons stay sharp on the software renderer. Wallpaper
+pictures are in `assets/wallpapers/` and install to
+`/usr/share/backgrounds/infinity/`. The taskbar window list uses
+`wlr-foreign-toplevel-management` (`src/windows.rs`).
 
 Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 
@@ -29,8 +35,9 @@ Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
   <https://github.com/ZorinOS/zorin-desktop-themes> and
   <https://github.com/ZorinOS/zorin-icon-themes> and copied into
   `/usr/share/themes` and `/usr/share/icons`.
-- **Software** — Ubuntu's GNOME Software center (APT/PackageKit, Flatpak,
-  Snap); the old Infinity Store is removed.
+- **Software** — Ubuntu's GNOME Software center (APT/PackageKit and
+  Flatpak/Flathub only; Snap is not supported); the old Infinity Store is
+  removed.
 - **NetworkManager** — Ubuntu 26.04 LTS package installed inside the rootfs; the
   desktop panel and Settings use `nmcli` to scan, connect and control Wi-Fi.
 - **Screenshot / time sync** — `desktop/infinity-screenshot.sh` (grim) and
@@ -41,8 +48,9 @@ Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 Support files:
 
 - `desktop/` — labwc configuration and the live session script (sets
-  `TERM=xterm-256color`, unblocks Wi-Fi, starts dbus, NetworkManager, time sync,
-  seatd and labwc with XWayland enabled)
+  `TERM=xterm-256color`, starts udev, D-Bus system and session buses,
+  NetworkManager, PipeWire audio, Bluetooth, polkitd, packagekitd, seatd and
+  labwc with XWayland enabled; the services run in the background)
 - `boot/limine.conf` — Limine 8.x menu and kernel command lines
 - `boot/initramfs-init.sh` — stage 1 live boot: finds `LiveOS/squashfs.img`,
   builds the RAM overlay, switches root

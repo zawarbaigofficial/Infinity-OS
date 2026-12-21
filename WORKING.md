@@ -27,8 +27,8 @@ Rules:
 
 ## Current state
 
-- **Version:** `1.0.0-beta.2` (Infinity-OS 1.0 Beta 2). ISO name pattern
-  `infinity-os-1.0.0-beta.2-x86_64-live.iso`.
+- **Version:** `1.0.0-beta.3` (Infinity-OS 1.0 Beta 3). ISO name pattern
+  `infinity-os-1.0.0-beta.3-x86_64-live.iso`.
 - **Base:** Ubuntu 26.04 LTS (`resolute`) root file system, APT sources for
   `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`.
 - **Desktop:** labwc (Wayland) with XWayland, `infinity-desktop` in egui/eframe
@@ -41,7 +41,8 @@ Rules:
   URL: https://github.com/zawarbaigofficial/Infinity-OS/releases/tag/v1.0.0-beta
 - **Desktop apps:** Infinity Desktop, Infinity Terminal (green palette, prompt
   `user@Infinitylinux`), Infinity Notepad, Infinity Settings, GNOME Software
-  (APT/Flatpak/Snap), Infinity Task Manager, Infinity File Manager, Brave
+  (Ubuntu APT + Flatpak only; Snap removed in Beta 3), Infinity Task Manager,
+  Infinity File Manager, Brave
   Browser, Screenshot (`grim`), NetworkManager, **Install Infinity OS** disk
   installer (`infinity-install`, TUI with whiptail). Infinity Store is removed.
 - **Installer:** desktop icon opens Infinity Terminal and runs
@@ -100,6 +101,66 @@ Rules:
 - Add binder-enabled kernel variant for Waydroid only with agreement.
 
 ## Work log
+
+### 2026-12-21 — Beta 3: desktop/icon/launch fixes, wallpapers, no Snap, faster boot
+- **Agent:** Codebuff / Buffy
+- **Commit:** `pending`
+- **Changed:**
+  - **Desktop crashes / black screen:** `infinity-session.sh` waits for DRM card
+    and input event nodes before labwc starts, starts NetworkManager, the Wi-Fi
+    rescan, Flatpak setup and time sync in the background so the compositor
+    starts sooner, stops a stale `infinity-desktop` before a compositor restart
+    or cage fallback, and starts the session D-Bus bus.
+  - **Apps open above the desktop:** `infinity-desktop` is now a borderless
+    maximized window with app id `infinity-desktop` (not a fullscreen
+    toplevel, which stays above app windows in labwc). New labwc window rule
+    `infinity-desktop`: no server decoration, skipTaskbar, skipWindowSwitcher,
+    action Lower. Autostart starts one shell instance only. Desktop, Start menu
+    and taskbar launches show an "Opening ..." toast at once.
+  - **Icons:** new `src/icons.rs` + `image` dependency. Loads the original PNG
+    icon from the system icon themes / `.desktop` entries when present (Brave,
+    Infinity File Manager, Infinity Task Manager, other apps), falls back to
+    bundled assets, and resizes with Lanczos3 to the exact drawn pixel size
+    (cached textures). Taskbar window buttons show the real app icon;
+    unknown apps get a vector window glyph. New 512 px notepad-and-pencil
+    `assets/notepad.png` replaces the "IN|" initials icon (upstream icon
+    install removed).
+  - **Windows 11 look:** glass translucent taskbar, pinned app grid Start menu
+    with 44 px icons, larger desktop shortcuts (54 px icons, 96 px cells) with
+    shadowed labels, wider Start menu.
+  - **Wallpapers:** six new 1392x752 wallpaper pictures in
+    `assets/wallpapers/` installed to `/usr/share/backgrounds/infinity/`.
+    Shell paints them cover-cropped at screen pixel size; Settings shows
+    thumbnail previews; `infinity-settings --personalization` opens that page
+    from the desktop "Change wallpaper" menu. Custom `image:` paths still work.
+  - **No Snap:** removed `snapd` and `gnome-software-plugin-snap` from the
+    rootfs packages and Snap from the session, desktop text, Settings, README,
+    AGENTS and docs. Only Ubuntu APT packages and Flatpak remain.
+  - **Boot speed and services:** `udev-rs --coldplug` runs in parallel on 8
+    threads and no longer blocks `infinity-init`; the session starts PipeWire,
+    WirePlumber, pipewire-pulse (as the desktop user on the session bus) and
+    bluetoothd; rootfs packages add `pipewire pipewire-pulse pipewire-alsa
+    wireplumber alsa-utils bluez` (optional loop).
+  - **Version/release:** `1.0.0-beta.3`, tag `v1.0.0-beta.3`, name
+    "Infinity-OS 1.0 Beta 3", new `docs/RELEASE-NOTES-1.0-BETA-3.md`; the CI
+    release job replaces `v1.0.0-beta.2`.
+- **Files:** `rust-os/crates/infinity-desktop/src/icons.rs` (new),
+  `src/main.rs`, `src/lib.rs`, `Cargo.toml`, `assets/notepad.png`,
+  `assets/wallpapers/*.png` (new), `rust-os/crates/infinity-control/src/settings.rs`,
+  `rust-os/desktop/infinity-session.sh`, `rust-os/desktop/labwc/rc.xml`,
+  `rust-os/crates/infinity-init/src/main.rs`, `rust-os/crates/udev-rs/src/main.rs`,
+  `rust-os/Cargo.toml`, `rust-os/Cargo.lock`, `build-live-iso.sh`, `RELEASE`,
+  `.github/workflows/build-live-iso.yml`, `README.md`, `rust-os/README.md`,
+  `AGENTS.md`, `docs/DESKTOP-CUSTOMIZATION.md`, `docs/RELEASE-NOTES-1.0-BETA-3.md`
+  (new), `WORKING.md`
+- **Checked:** `cargo check --workspace` passed, `bash -n build-live-iso.sh`,
+  `sh -n rust-os/desktop/infinity-session.sh` and the `rc.xml` XML parse passed.
+- **Not checked:** UI look on a display, launch behavior on real hardware,
+  labwc stability on the Dell laptop, audio/Bluetooth hardware, installer.
+  CI build and QEMU boot result were pending at commit time.
+- **Next:** Check CI run result, verify the Beta 3 release, then boot on the
+  laptop: check desktop appears without restarts, icons are sharp, apps open
+  above the desktop, wallpaper changes live, and Sound/Bluetooth settings.
 
 ### 2026-12-20 — Beta 2 CI run 46 passed; release v1.0.0-beta.2 published
 - **Agent:** Codebuff / Buffy

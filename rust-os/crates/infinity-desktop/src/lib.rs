@@ -4,6 +4,7 @@
 //! network and quick settings). `infinity-terminal` is a separate normal
 //! Wayland window managed by labwc (move, resize, snap, maximize, Alt+Tab).
 
+pub mod icons;
 pub mod network;
 pub mod system;
 pub mod terminal;

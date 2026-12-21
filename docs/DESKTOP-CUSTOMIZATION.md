@@ -15,10 +15,9 @@ desktop entry `org.gnome.Software.desktop`). The live rootfs installs:
   remove packages without a password prompt.
 - `flatpak` and `gnome-software-plugin-flatpak`, with the Flathub remote added
   at build time (`flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`).
-- `snapd` and `gnome-software-plugin-snap`. The Snap client is installed, but
-  `snapd` normally needs systemd socket activation. Infinity OS uses its own
-  Rust init (`infinity-init`), not systemd, so snaps may not work in the live
-  session. `.deb` and Flatpak apps do not have this limit.
+- **Snap is removed.** `snapd`, `gnome-software-plugin-snap` and snap support
+  are not installed. Only Ubuntu `.deb` packages (APT/PackageKit) and Flatpak
+  apps (Flathub) are supported. Do not add snap packages back.
 
 The live session starts `polkitd` and `packagekitd` on the system D-Bus.
 `sudo apt update`, `sudo apt upgrade` and `sudo apt install` still work in
@@ -56,6 +55,11 @@ Infinity Settings → **Personalization** has the controls:
 
 - Dark / Light mode
 - GTK theme, icon pack and cursor theme (Zorin lists)
+- Wallpaper pictures: `bloom` (default), `aurora`, `ocean`, `sunset`, `lilac`,
+  `graphite` from `/usr/share/backgrounds/infinity/*.png` (preview thumbnails in
+  Settings; the desktop repaints immediately), or any custom image file/PNG/JPG
+  path. Put your own pictures in `~/Pictures` and type the full path, or copy
+  them to `~/.local/share/backgrounds/infinity/<name>.png`.
 - Accent colour (cyan, blue, purple, green, orange, pink)
 - Taskbar layout: Centered (Windows 11) or Left aligned
 - Collapsible sidebar: the `«` / `»` button switches compact (icons only) and

@@ -231,7 +231,7 @@ struct SettingsApp {
 }
 
 impl SettingsApp {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, section: Section) -> Self {
         apply_theme(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let config = read_config();
@@ -242,7 +242,7 @@ impl SettingsApp {
             .to_string();
         let hostname = read_trim("/etc/hostname");
         let mut app = Self {
-            section: Section::System,
+            section,
             accent: config_value(&config, "accent", "cyan"),
             gtk_theme: config_value(&config, "gtk_theme", "ZorinBlue-Dark"),
             icon_theme: config_value(&config, "icon_theme", "Zorin"),
@@ -705,16 +705,55 @@ impl SettingsApp {
             ui.horizontal_wrapped(|ui| {
                 for (id, name, color) in WALLPAPERS {
                     let selected = self.wallpaper == *id;
-                    let text = if selected {
-                        format!("● {name}")
-                    } else {
-                        format!("○ {name}")
-                    };
-                    let resp = ui.add_sized(
-                        [130.0, 62.0],
-                        egui::Button::new(RichText::new(text).size(12.0))
-                            .fill(*color)
-                            .rounding(Rounding::same(9.0)),
+                    let (tile, resp) = ui
+                        .allocate_exact_size(egui::vec2(140.0, 80.0), egui::Sense::click());
+                    // Thumbnail of the real wallpaper picture, with the colour
+                    // as fallback when the file is not installed.
+                    ui.painter().rect_filled(tile, Rounding::same(8.0), *color);
+                    let preview = format!("/usr/share/backgrounds/infinity/{id}.png");
+                    if std::path::Path::new(&preview).is_file() {
+                        egui::Image::new(format!("file://{preview}"))
+                            .fit_to_exact_size(tile.size())
+                            .paint_at(ui, tile);
+                    }
+                    if resp.hovered() {
+                        ui.painter().rect_filled(
+                            tile,
+                            Rounding::same(8.0),
+                            Color32::from_white_alpha(18),
+                        );
+                    }
+                    ui.painter().rect_stroke(
+                        tile,
+                        Rounding::same(8.0),
+                        Stroke::new(
+                            if selected { 2.5 } else { 1.0 },
+                            if selected {
+                                ACCENT
+                            } else {
+                                Color32::from_white_alpha(45)
+                            },
+                        ),
+                    );
+                    // Dark name strip so the label stays readable on every picture.
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::Pos2::new(tile.left() + 5.0, tile.bottom() - 24.0),
+                            egui::vec2(tile.width() - 10.0, 19.0),
+                        ),
+                        Rounding::same(4.0),
+                        Color32::from_black_alpha(130),
+                    );
+                    ui.painter().text(
+                        egui::Pos2::new(tile.center().x, tile.bottom() - 14.5),
+                        egui::Align2::CENTER_CENTER,
+                        if selected {
+                            format!("● {name}")
+                        } else {
+                            name.to_string()
+                        },
+                        egui::FontId::proportional(11.0),
+                        Color32::WHITE,
                     );
                     if resp.clicked() {
                         self.wallpaper = (*id).to_string();
@@ -723,6 +762,12 @@ impl SettingsApp {
                 }
             });
             ui.add_space(8.0);
+            ui.label(
+                RichText::new("Built-in wallpapers: /usr/share/backgrounds/infinity. The desktop and this preview update immediately.")
+                    .size(11.0)
+                    .color(TEXT_DIM),
+            );
+            ui.add_space(4.0);
             ui.label(RichText::new("Or use an image from this computer").color(TEXT_DIM));
             ui.horizontal(|ui| {
                 ui.add(
@@ -941,7 +986,7 @@ impl SettingsApp {
     fn draw_apps(&mut self, ui: &mut egui::Ui) {
         section_title(ui, "Apps", "Installed applications and the Software center");
         card(ui, "Software", |ui| {
-            ui.label("Software is Ubuntu's GNOME Software center. It installs .deb packages through PackageKit/APT, Flatpak apps from Flathub and snaps when snapd is available.");
+            ui.label("Software is Ubuntu's GNOME Software center. It installs .deb packages through PackageKit/APT and Flatpak apps from Flathub. Snap packages are not supported in Infinity OS.");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if primary_button(ui, "Open Software", true) {
@@ -955,7 +1000,7 @@ impl SettingsApp {
                 }
             });
             ui.add_space(6.0);
-            ui.label(RichText::new(format!("Flatpak: {} · Snap: {}", cmd_output("flatpak", &["--version"]).lines().next().unwrap_or("not available"), cmd_output("snap", &["version"]).lines().next().unwrap_or("not available"))).size(11.5).color(TEXT_DIM));
+            ui.label(RichText::new(format!("Flatpak: {} · Ubuntu packages: apt / dpkg", cmd_output("flatpak", &["--version"]).lines().next().unwrap_or("not available"))).size(11.5).color(TEXT_DIM));
         });
         card(ui, "Installed applications", |ui| {
             monospace(ui, &self.apps_text);
@@ -1218,13 +1263,13 @@ impl SettingsApp {
 
     fn draw_about(&mut self, ui: &mut egui::Ui) {
         section_title(ui, "About Infinity OS", "A real Linux desktop built on Ubuntu 26.04 LTS");
-        card(ui, "Infinity OS 1.0 Beta 2", |ui| {
+        card(ui, "Infinity OS 1.0 Beta 3", |ui| {
             ui.label("Desktop: Infinity Desktop (native Rust + egui on Wayland/labwc)");
             ui.label(format!("Base: {}", os_pretty_name()));
             ui.label(format!("Kernel: {}", read_trim("/proc/sys/kernel/osrelease")));
             ui.label("Browser: Brave (default)");
             ui.label("Task Manager: Infinity Task Manager");
-            ui.label("Software: GNOME Software (APT, Flatpak/Flathub, Snap)");
+            ui.label("Software: GNOME Software (Ubuntu APT packages and Flatpak/Flathub; no Snap)");
             ui.label("Text editor: Infinity Notepad (auto-updates from GitHub releases)");
             ui.label("Themes and icons: Zorin OS (github.com/ZorinOS)");
             ui.label("Package manager: apt / dpkg from the Ubuntu 26.04 LTS archive");
@@ -1341,6 +1386,16 @@ impl eframe::App for SettingsApp {
 }
 
 fn main() -> eframe::Result<()> {
+    // `infinity-settings --personalization` opens straight on the wallpaper and
+    // theme page (used by the desktop "Change wallpaper" menu entry).
+    let section = if std::env::args()
+        .skip(1)
+        .any(|a| a == "--personalization" || a == "personalization")
+    {
+        Section::Personalization
+    } else {
+        Section::System
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Settings")
@@ -1352,6 +1407,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Settings",
         options,
-        Box::new(|cc| Ok(Box::new(SettingsApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(SettingsApp::new(cc, section)))),
     )
 }

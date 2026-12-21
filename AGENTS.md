@@ -80,8 +80,8 @@ python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/
   It reads the root `RELEASE` file (`tag=`, `name=`, `notes=`, `prerelease=`);
   change that file for the next version. The workflow has no `v*` tag trigger,
   because the job creates the tag itself.
-- Version `1.0.0-beta.2` is the public name **Infinity-OS 1.0 Beta 2**
-  (replaces `v1.0.0-beta`). Keep the workspace version, `infinity-init` banner
+- Version `1.0.0-beta.3` is the public name **Infinity-OS 1.0 Beta 3**
+  (replaces `v1.0.0-beta.2`). Keep the workspace version, `infinity-init` banner
   and default `ISO_NAME` in step.
 - Files matching `**.md` do not trigger the ISO workflow.
 
@@ -103,7 +103,14 @@ python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/
 - **Waydroid is not preinstalled.** It needs a binder-enabled kernel. XWayland
   is enabled for Wine; install Wine from Software (GNOME Software).
 - **Infinity Store is removed.** Do not add `infinity-store` back. Software is
-  Ubuntu's `gnome-software` with PackageKit/APT, Flatpak and Snap packages.
+  Ubuntu's `gnome-software` with PackageKit/APT and Flatpak only. Snap is not
+  supported: do not install `snapd` or `gnome-software-plugin-snap`.
+- **The desktop shell is a borderless maximized window, not a fullscreen
+  toplevel.** A fullscreen shell stays above app windows in labwc. Keep
+  `with_maximized(true)` and the `infinity-desktop` labwc rule.
+- **Icons are pre-sized textures.** The shell resizes original PNG icons to
+  the exact pixel size with Lanczos3 (`src/icons.rs`); do not go back to
+  painting large images directly with bilinear scaling.
 - **Theme sources are remote.** Zorin GTK/icon themes are cloned at build time;
   the default GTK theme is `ZorinBlue-Dark` with `Zorin` icons. See
   `docs/DESKTOP-CUSTOMIZATION.md`.

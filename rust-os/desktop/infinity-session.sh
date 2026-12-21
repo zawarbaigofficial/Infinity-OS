@@ -1,12 +1,16 @@
 #!/bin/sh
 # Infinity OS desktop session.
 # Started by infinity-init as PID 1's child. Sets up the Wayland display stack,
-# D-Bus, NetworkManager, seatd and labwc (wlroots compositor). The native Rust
-# desktop shell (infinity-desktop) is started by labwc autostart.
+# services (udev, D-Bus, NetworkManager, audio, Bluetooth, seatd) and labwc
+# (wlroots compositor). The native Rust desktop shell (infinity-desktop) is
+# started by labwc autostart.
 #
 # The compositor runs as the desktop user (live on the live image, or the user
-# created by the installer). Privileged services (NetworkManager, udev, D-Bus,
-# seatd) start first as root.
+# created by the installer). Privileged services start first as root.
+#
+# Boot time: the services run in the background. Only udev and the D-Bus system
+# bus are ready before the compositor starts; NetworkManager, the Wi-Fi rescan,
+# audio and the other daemons start in parallel with the desktop.
 
 export XDG_CURRENT_DESKTOP=infinity
 export XDG_SESSION_DESKTOP=infinity
@@ -71,6 +75,24 @@ if [ "$DESKTOP_UID" != 0 ]; then
 fi
 log "desktop user ${DESKTOP_USER} (uid ${DESKTOP_UID}), home ${DESKTOP_HOME}"
 
+# Run a command as the desktop user. setpriv keeps the exported environment;
+# when it is missing or the user is root, run directly.
+RUN_AS_USER=0
+if [ "$DESKTOP_UID" != 0 ] && command -v setpriv >/dev/null 2>&1; then
+  RUN_AS_USER=1
+  log "running the desktop as ${DESKTOP_USER} (setpriv)"
+elif [ "$DESKTOP_UID" != 0 ]; then
+  log "warning: setpriv is missing; desktop stays as root"
+fi
+
+start_compositor_cmd() {
+  if [ "$RUN_AS_USER" = 1 ]; then
+    setpriv --reuid="$DESKTOP_UID" --regid="$DESKTOP_GID" --init-groups "$@"
+  else
+    "$@"
+  fi
+}
+
 # Keep XWayland enabled: labwc starts it when /usr/bin/Xwayland exists. Wine
 # and other X11 applications run through it on this Wayland session.
 if command -v Xwayland >/dev/null 2>&1; then
@@ -79,15 +101,34 @@ else
   log "warning: Xwayland is missing; X11/Wine apps will not start"
 fi
 
+# D-Bus system bus: needed by NetworkManager, Bluetooth, PackageKit, polkit and
+# every system service. Start it first.
+mkdir -p /run/dbus
+if [ ! -S /run/dbus/system_bus_socket ]; then
+  dbus-daemon --system --fork 2>/dev/null || log "system bus start failed"
+fi
+# Session bus for the desktop user (avis, portals, audio clients, GTK apps).
+export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+if command -v dbus-daemon >/dev/null 2>&1 && [ ! -S "${XDG_RUNTIME_DIR}/bus" ]; then
+  start_compositor_cmd dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS" >/tmp/session-dbus.log 2>&1 || true
+fi
+
 # udev: libinput (labwc input) and DRM only list devices when the udev
-# database is populated by systemd-udevd.
+# database is populated by systemd-udevd. Trigger the coldplug now and let
+# `udevadm settle` finish in the background so the desktop boots faster.
 mkdir -p /run/udev
-if [ -x /usr/lib/systemd/systemd-udevd ]; then
-  /usr/lib/systemd/systemd-udevd --daemon 2>/tmp/udevd.err || log "udevd start failed"
-  sleep 1
+if [ -x /usr/lib/systemd/systemd-udevd ] || command -v udevd >/dev/null 2>&1; then
+  if ! pgrep -x systemd-udevd >/dev/null 2>&1 && ! pgrep -x udevd >/dev/null 2>&1; then
+    if [ -x /usr/lib/systemd/systemd-udevd ]; then
+      /usr/lib/systemd/systemd-udevd --daemon 2>/tmp/udevd.err || log "udevd start failed"
+    else
+      udevd --daemon 2>/tmp/udevd.err || log "udevd start failed"
+    fi
+  fi
   if command -v udevadm >/dev/null 2>&1; then
-    udevadm trigger --action=add 2>>/tmp/udevd.err || true
-    udevadm settle --timeout=15 2>>/tmp/udevd.err || true
+    udevadm trigger --action=add --type=subsystems 2>>/tmp/udevd.err || true
+    udevadm trigger --action=add --type=devices 2>>/tmp/udevd.err || true
+    ( udevadm settle --timeout=8 2>>/tmp/udevd.err || true; log "udev: settled" ) &
   else
     log "warning: udevadm is missing"
   fi
@@ -97,13 +138,6 @@ if [ -x /usr/lib/systemd/systemd-udevd ]; then
 else
   log "warning: systemd-udevd is missing"
 fi
-log "input devices: $(ls /dev/input 2>/dev/null | tr '\n' ' ')"
-log "input names: $(cat /sys/class/input/input*/name 2>/dev/null | tr '\n' ';')"
-log "udev rules: $(ls /usr/lib/udev/rules.d 2>/dev/null | wc -l) files, data: $(ls /run/udev/data 2>/dev/null | wc -l) files"
-if command -v udevadm >/dev/null 2>&1; then
-  log "udev event2: $(udevadm info --query=property --name=/dev/input/event2 2>&1 | grep -E '^(ID_INPUT|DEVNAME|DEVPATH)' | tr '\n' ' ')"
-fi
-log "drm cards: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 
 # Load the driver for every PCI network controller and USB interface by its
 # modalias. systemd-udevd usually does this, but some live setups miss a Wi-Fi
@@ -125,8 +159,21 @@ if command -v modprobe >/dev/null 2>&1; then
     alias="$(cat "$alias_file" 2>/dev/null || true)"
     [ -n "$alias" ] && modprobe -q -b "$alias" 2>/dev/null || true
   done
+fi
+
+# Unblock Wi-Fi radios (some laptops boot with the radio soft-blocked) and
+# load the wireless stack before NetworkManager probes devices.
+if command -v rfkill >/dev/null 2>&1; then
+  rfkill unblock all 2>/dev/null || true
+fi
+if command -v modprobe >/dev/null 2>&1; then
   for mod in cfg80211 mac80211; do modprobe "$mod" 2>/dev/null || true; done
 fi
+
+log "input devices: $(ls /dev/input 2>/dev/null | tr '\n' ' ')"
+log "input names: $(cat /sys/class/input/input*/name 2>/dev/null | tr '\n' ';')"
+log "udev rules: $(ls /usr/lib/udev/rules.d 2>/dev/null | wc -l) files, data: $(ls /run/udev/data 2>/dev/null | wc -l) files"
+log "drm cards: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 log "network devices: $(ls /sys/class/net 2>/dev/null | tr '\n' ' ')"
 log "wireless: $(ls /sys/class/net/*/wireless 2>/dev/null | tr '\n' ' ')"
 log "wireless phys: $(ls /sys/class/ieee80211 2>/dev/null | tr '\n' ' ')"
@@ -134,46 +181,34 @@ if [ ! -d /sys/class/ieee80211 ]; then
   log "no wireless phy yet; recent wifi dmesg: $(dmesg 2>/dev/null | grep -iE 'firmware|iwl|rtl|rtw|ath|mt76|wifi|wlan' | tail -n 4 | tr '\n' '|')"
 fi
 
-# D-Bus system bus: needed by NetworkManager, Infinity Task Manager and other apps.
-mkdir -p /run/dbus
-if [ ! -S /run/dbus/system_bus_socket ]; then
-  dbus-daemon --system --fork 2>/dev/null || log "system bus start failed"
-fi
-
-# Unblock Wi-Fi radios (some laptops boot with the radio soft-blocked) and
-# load the wireless stack before NetworkManager probes devices.
-if command -v rfkill >/dev/null 2>&1; then
-  rfkill unblock all 2>/dev/null || true
-  log "rfkill: $(rfkill list 2>/dev/null | tr '\n' ';')"
-fi
-if command -v modprobe >/dev/null 2>&1; then
-  for mod in cfg80211 mac80211; do modprobe "$mod" 2>/dev/null || true; done
-fi
-
 # NetworkManager provides Wi-Fi / Ethernet connections to the desktop panel
-# (nmcli), Brave, APT and every other app.
+# (nmcli), Brave, APT and every other app. It starts in the background: the
+# wait for its D-Bus name, the radio switch and the first Wi-Fi rescan must
+# not delay the desktop.
 mkdir -p /run/NetworkManager /var/lib/NetworkManager /run/wpa_supplicant /etc/NetworkManager/system-connections
 : > /tmp/NetworkManager.log
 if command -v NetworkManager >/dev/null 2>&1; then
   NetworkManager --no-daemon >/tmp/NetworkManager.log 2>&1 &
-  i=0
-  while [ "$i" -lt 50 ]; do
-    nmcli -t general status >/dev/null 2>&1 && break
-    i=$((i + 1))
-    sleep 0.4
-  done
-  nmcli radio wifi on 2>/dev/null || true
-  sleep 2
-  timeout 12 nmcli device wifi rescan >/dev/null 2>&1 || true
-  log "NetworkManager started: $(nmcli -t -f STATE general 2>/dev/null | head -n1) radio=$(nmcli radio wifi 2>/dev/null) devices=$(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null | tr '\n' ';')"
-  log "wifi drivers: $(lsmod 2>/dev/null | grep -E 'cfg80211|mac80211|iwl|rtw|rtl|ath|mt76|brcm|mwifiex|rsi|wilc' | cut -d' ' -f1 | tr '\n' ' ')"
-  [ -d /sys/class/ieee80211 ] || log "warning: NetworkManager has no Wi-Fi phy; run infinity-wifi-report for details"
+  (
+    i=0
+    while [ "$i" -lt 50 ]; do
+      nmcli -t general status >/dev/null 2>&1 && break
+      i=$((i + 1))
+      sleep 0.3
+    done
+    nmcli radio wifi on 2>/dev/null || true
+    sleep 1
+    timeout 10 nmcli device wifi rescan >/dev/null 2>&1 || true
+    log "NetworkManager started: $(nmcli -t -f STATE general 2>/dev/null | head -n1) radio=$(nmcli radio wifi 2>/dev/null) devices=$(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null | tr '\n' ';')"
+    log "wifi drivers: $(lsmod 2>/dev/null | grep -E 'cfg80211|mac80211|iwl|rtw|rtl|ath|mt76|brcm|mwifiex|rsi|wilc' | cut -d' ' -f1 | tr '\n' ' ')"
+    [ -d /sys/class/ieee80211 ] || log "warning: NetworkManager has no Wi-Fi phy; run infinity-wifi-report for details"
+  ) &
 else
   log "warning: NetworkManager is missing"
 fi
 
 # PolicyKit and PackageKit: GNOME Software uses them to install and remove
-# .deb packages from APT without systemd. Both run on the system bus.
+# .deb and Flatpak packages without systemd. Both run on the system bus.
 for pk in /usr/lib/polkit-1/polkitd /usr/libexec/polkitd; do
   if [ -x "$pk" ]; then
     "$pk" --no-debug >/tmp/polkitd.log 2>&1 &
@@ -188,13 +223,40 @@ for pk in /usr/libexec/packagekitd /usr/lib/packagekit/packagekitd /usr/lib/pack
     break
   fi
 done
-# Flatpak (Flathub) and snap backends for Software; harmless when missing.
+
+# Software backends: Ubuntu APT (PackageKit) and Flatpak/Flathub only.
+# Snap is not part of Infinity OS.
 if command -v flatpak >/dev/null 2>&1; then
-  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/tmp/flathub.log 2>&1 &
-  log "flatpak available ($(flatpak --version 2>/dev/null | head -n1))"
+  (
+    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/tmp/flathub.log 2>&1 || true
+    log "flatpak available ($(flatpak --version 2>/dev/null | head -n1))"
+  ) &
 fi
-if command -v snap >/dev/null 2>&1; then
-  log "snap client available ($(snap version 2>/dev/null | head -n1)); snapd needs systemd"
+
+# Audio: PipeWire with WirePlumber and the PulseAudio compatibility daemon, as
+# the desktop user on the session bus.
+if command -v pipewire >/dev/null 2>&1; then
+  start_compositor_cmd pipewire >>/tmp/pipewire.log 2>&1 < /dev/null &
+  log "audio: pipewire started"
+fi
+if command -v wireplumber >/dev/null 2>&1; then
+  start_compositor_cmd wireplumber >>/tmp/wireplumber.log 2>&1 < /dev/null &
+  log "audio: wireplumber started"
+fi
+if command -v pipewire-pulse >/dev/null 2>&1; then
+  start_compositor_cmd pipewire-pulse >>/tmp/pipewire-pulse.log 2>&1 < /dev/null &
+  log "audio: pipewire-pulse started"
+fi
+
+# Bluetooth (bluez) on the system bus.
+if [ -x /usr/lib/bluetooth/bluetoothd ] || command -v bluetoothd >/dev/null 2>&1; then
+  mkdir -p /var/lib/bluetooth /run/bluetooth
+  if [ -x /usr/lib/bluetooth/bluetoothd ]; then
+    /usr/lib/bluetooth/bluetoothd -n >/tmp/bluetoothd.log 2>&1 &
+  else
+    bluetoothd -n >/tmp/bluetoothd.log 2>&1 &
+  fi
+  log "bluetoothd started"
 fi
 
 # Keep the clock real: wait until NetworkManager reports a connection, then
@@ -240,6 +302,23 @@ if [ "$SEAT_OK" != 1 ]; then
   export LIBSEAT_BACKEND=noop
 fi
 
+# Wait until the DRM device and the input devices exist before the compositor
+# starts. Starting labwc before the GPU/input nodes are ready made it exit
+# right after boot (one to three black-screen restarts on real laptops).
+i=0
+while [ "$i" -lt 40 ]; do
+  if ls /dev/dri/card[0-9]* >/dev/null 2>&1 && ls /dev/input/event* >/dev/null 2>&1; then
+    break
+  fi
+  i=$((i + 1))
+  sleep 0.25
+done
+if ls /dev/dri/card[0-9]* >/dev/null 2>&1; then
+  log "display ready: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
+else
+  log "warning: no DRM card node found; trying the compositor anyway"
+fi
+
 # Keyboard data for xkbcommon (labwc fails without /usr/share/X11/xkb).
 if [ ! -d /usr/share/X11/xkb ]; then
   log "warning: /usr/share/X11/xkb is missing"
@@ -267,24 +346,6 @@ else
   fi
 fi
 
-# Run a command as the desktop user. setpriv keeps the exported environment;
-# when it is missing or the user is root, run directly.
-RUN_AS_USER=0
-if [ "$DESKTOP_UID" != 0 ] && command -v setpriv >/dev/null 2>&1; then
-  RUN_AS_USER=1
-  log "running the desktop as ${DESKTOP_USER} (setpriv)"
-elif [ "$DESKTOP_UID" != 0 ]; then
-  log "warning: setpriv is missing; desktop stays as root"
-fi
-
-start_compositor_cmd() {
-  if [ "$RUN_AS_USER" = 1 ]; then
-    setpriv --reuid="$DESKTOP_UID" --regid="$DESKTOP_GID" --init-groups "$@"
-  else
-    "$@"
-  fi
-}
-
 # Launch the compositor in its own session (setsid keeps it away from the
 # console terminal signals), log its full output, and restart it if it exits.
 # Two quick exits in a row return 1 so the caller can fall back to cage.
@@ -303,7 +364,7 @@ run_compositor() {
       start_compositor_cmd "$@" >> "$logfile" 2>&1 < /dev/null &
     fi
     pid=$!
-    sleep 5
+    sleep 3
     if kill -0 "$pid" 2>/dev/null; then
       log "${name} desktop is running (pid ${pid})"
     fi
@@ -321,6 +382,8 @@ run_compositor() {
       return 1
     fi
     log "${name} exited with status ${rc} after ${elapsed}s; restarting in 2 s"
+    # Do not leave an old desktop shell behind for the next compositor.
+    pkill -x infinity-desktop 2>/dev/null || true
     sleep 2
   done
 }
@@ -331,6 +394,7 @@ if command -v labwc >/dev/null 2>&1; then
 fi
 
 log "labwc unavailable or unstable, falling back to cage + infinity-desktop"
+pkill -x infinity-desktop 2>/dev/null || true
 if command -v cage >/dev/null 2>&1; then
   run_compositor cage cage -s -- infinity-desktop || true
 fi

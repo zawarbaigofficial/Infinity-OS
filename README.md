@@ -5,8 +5,8 @@ drives, built on the **Ubuntu 26.04 LTS (resolute)** archive. It boots straight
 into a native Rust desktop with a modern Windows 11 style: wallpapers,
 personalization, desktop shortcuts, centered taskbar, Start menu, real Wi-Fi and
 Ethernet, battery/time status, right-click desktop menu, screenshots, a full
-Settings app, GNOME Software (APT, Flatpak, Snap), Infinity Notepad and a real
-compositor-managed Infinity Terminal window.
+Settings app, GNOME Software (Ubuntu APT packages and Flatpak), Infinity Notepad
+and a real compositor-managed Infinity Terminal window.
 
 Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 `sudo apt install <package>` work against the Ubuntu 26.04 LTS repositories.
@@ -19,7 +19,7 @@ Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 | **Brave Browser** | Default web browser | [brave/brave-browser](https://github.com/brave/brave-browser) |
 | **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage. Opens in a window with `Ctrl+Shift+Esc` and auto-updates from its GitHub releases | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
 | **Infinity Settings** | Real settings app: system, themes/icons/cursors/accent with live system-wide sync, collapsible sidebar, network, devices, apps, accounts, time/language, keyboard, mouse/touchpad, privacy, firewall and Ubuntu updates | `rust-os/crates/infinity-control` |
-| **Software** | Ubuntu's GNOME Software center for `.deb` (APT/PackageKit), Flatpak (Flathub) and Snap packages | `gnome-software` (Ubuntu package) |
+| **Software** | Ubuntu's GNOME Software center for `.deb` (APT/PackageKit) and Flatpak (Flathub) packages. Snap is not supported. | `gnome-software` (Ubuntu package) |
 | **Infinity Notepad** | Lightweight default text editor with GitHub release auto-update | [zawarbaigofficial/InfinityNotepad](https://github.com/zawarbaigofficial/InfinityNotepad) |
 | **Screenshot** | Wayland screen capture with `grim` to `Pictures` in your home folder (Print key or desktop menu) | `grim` + `desktop/infinity-screenshot.sh` |
 | **NetworkManager** | Real Wi-Fi/Ethernet connections from Ubuntu 26.04 LTS, used by the desktop panel and Settings | Ubuntu package |
@@ -44,10 +44,10 @@ screenshots and power. Display scaling (`ui_scale`, 75-200%) is in Settings →
 Mouse & touchpad. XWayland is enabled so Wine and other X11 apps run on the
 Wayland session. The bootloader is Limine, hybrid UEFI and BIOS.
 
-## Download Infinity-OS 1.0 Beta 2
+## Download Infinity-OS 1.0 Beta 3
 
-1. Open the **Releases** page and download **Infinity-OS 1.0 Beta 2**:
-   `infinity-os-1.0.0-beta.2-x86_64-live.iso` plus its `.sha256` checksum.
+1. Open the **Releases** page and download **Infinity-OS 1.0 Beta 3**:
+   `infinity-os-1.0.0-beta.3-x86_64-live.iso` plus its `.sha256` checksum.
 2. Every passing build also keeps the ISO as a workflow artifact. Open the
    **Actions** tab, pick the newest **Build Infinity OS live ISO** run and
    download `infinity-os-live-iso` (30 days) or
@@ -64,7 +64,7 @@ headless QEMU boot test. The run shows the live boot lines (`live image found`,
 
 ```bash
 lsblk                                  # find your USB device, e.g. /dev/sdb
-sudo dd if=infinity-os-1.0.0-beta.2-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
+sudo dd if=infinity-os-1.0.0-beta.3-x86_64-live.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
 Boot the laptop from the stick with its boot menu key (F12, F11, F9 or Esc).
@@ -132,7 +132,7 @@ Debian package into `build/apps`. Useful settings: `ISO_NAME`, `DISTRO_SUITE`,
 ```bash
 qemu-system-x86_64 -enable-kvm -m 4G -smp 4 \
   -bios /usr/share/ovmf/OVMF.fd \
-  -cdrom infinity-os-1.0.0-beta.2-x86_64-live.iso
+  -cdrom infinity-os-1.0.0-beta.3-x86_64-live.iso
 ```
 
 ## Repository layout
@@ -177,9 +177,19 @@ build-live-iso.sh          ISO builder (local and CI)
   from Software). Waydroid needs a binder-enabled kernel and is not
   preinstalled on the default mainline kernel.
 - **Software:** the old Infinity Store is removed. GNOME Software is the
-  software center; PackageKit, polkitd, Flatpak/Flathub and snapd are installed.
-  `.deb` and Flatpak work without systemd; snaps need `snapd`, which normally
-  requires systemd and therefore may not work in the live session.
+  software center; PackageKit, polkitd and Flatpak/Flathub are installed and
+  Snap is not part of the image. Only Ubuntu `.deb` packages and Flatpak apps
+  are supported.
+- **Boot and services:** the session starts udev, D-Bus, NetworkManager,
+  PipeWire audio (WirePlumber + PulseAudio bridge), Bluetooth, polkitd,
+  packagekitd and seatd in parallel with the desktop. The driver coldplug runs
+  in the background with several workers, so the boot does not wait for it.
+- **Desktop look:** borderless Windows 11 style shell with a glass taskbar,
+  pinned app grid Start menu, rounded thumbnails, built-in wallpaper pictures
+  in `/usr/share/backgrounds/infinity` (switch them in Settings →
+  Personalization or the desktop right-click menu) and original, sharply
+  rendered app icons. The desktop is a normal maximized window, so opened apps
+  appear above it at once.
 - **Infinity Notepad** is the default text-file handler and updates itself from
   its GitHub releases.
 - **Desktop extras:** themes/icons/cursors come from

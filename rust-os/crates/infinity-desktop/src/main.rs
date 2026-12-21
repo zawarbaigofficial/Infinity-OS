@@ -6,6 +6,7 @@
 //! **Infinity Terminal** with tabs and a real Linux shell.
 #![allow(float_literal_f32_fallback)]
 
+use infinity_desktop::icons::{self, IconKind, IconSet};
 use infinity_desktop::network::{self, NetworkSnapshot, WifiNetwork};
 use infinity_desktop::system::{self, DesktopPrefs};
 use infinity_desktop::theme;
@@ -18,7 +19,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Stroke, Vec2,
+    self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Stroke, TextureHandle, Vec2,
 };
 
 const TASKBAR_H: f32 = 56.0;
@@ -39,22 +40,6 @@ enum AppId {
     Notepad,
     Terminal,
     Brave,
-    Network,
-    Monitor,
-    Software,
-    Settings,
-    Installer,
-    Screenshot,
-    Trash,
-}
-
-#[derive(Clone, Copy)]
-enum IconKind {
-    Terminal,
-    Files,
-    Notepad,
-    Brave,
-    ThisPc,
     Network,
     Monitor,
     Software,
@@ -117,7 +102,7 @@ const APPS: &[AppEntry] = &[
     AppEntry {
         id: AppId::Software,
         name: "Software",
-        subtitle: "Install apps and updates: APT, Flatpak, Snap",
+        subtitle: "Install apps and updates: Ubuntu APT and Flatpak",
         icon: IconKind::Software,
     },
     AppEntry {
@@ -232,7 +217,7 @@ fn app_entry(id: AppId) -> &'static AppEntry {
     APPS.iter().find(|app| app.id == id).unwrap_or(&APPS[0])
 }
 
-fn launch_external(id: AppId) {
+fn launch_external(id: AppId) -> bool {
     let cmd = match id {
         AppId::ThisPc | AppId::Files => {
             let mut c = Command::new("infinity-file-manager");
@@ -261,7 +246,7 @@ fn launch_external(id: AppId) {
         }
         AppId::Screenshot => Command::new("infinity-screenshot"),
         AppId::Terminal => Command::new("infinity-terminal"),
-        AppId::Network => return,
+        AppId::Network => return false,
     };
     let name = app_entry(id).name;
     let mut cmd = cmd;
@@ -271,9 +256,41 @@ fn launch_external(id: AppId) {
         .stderr(Stdio::null())
         .spawn()
     {
-        Ok(_) => log(&format!("launched {name}")),
-        Err(err) => log(&format!("launch failed for {name}: {err}")),
+        Ok(_) => {
+            log(&format!("launched {name}"));
+            true
+        }
+        Err(err) => {
+            log(&format!("launch failed for {name}: {err}"));
+            false
+        }
     }
+}
+
+/// Open Infinity Settings on a given page (for example "--personalization").
+fn launch_settings_page(page: &str) -> bool {
+    match Command::new("infinity-settings")
+        .arg(page)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(_) => {
+            log(&format!("launched Settings ({page})"));
+            true
+        }
+        Err(err) => {
+            log(&format!("launch failed for Settings: {err}"));
+            false
+        }
+    }
+}
+
+/// Pixel size that gives a sharp texture for a logical icon rectangle.
+fn icon_px(ctx: &egui::Context, rect: Rect) -> u32 {
+    let px = rect.width().max(rect.height()) * ctx.pixels_per_point();
+    (px.round() as u32).clamp(16, 512)
 }
 
 fn power_off() {
@@ -325,6 +342,7 @@ struct DesktopApp {
     window_menu: Option<(Pos2, u64)>,
     icon_order: Vec<AppId>,
     drag_icon: Option<AppId>,
+    icons: IconSet,
 }
 
 impl DesktopApp {
@@ -348,6 +366,7 @@ impl DesktopApp {
             window_menu: None,
             icon_order: load_icon_order(),
             drag_icon: None,
+            icons: IconSet::new(),
             launcher_open: false,
             start_search: String::new(),
             focus_search: false,
@@ -389,8 +408,16 @@ impl DesktopApp {
                     self.start_scan(true);
                 }
             }
-            AppId::Screenshot => self.screenshot_feedback(),
-            other => launch_external(other),
+            AppId::Screenshot => {
+                self.screenshot_feedback();
+            }
+            other => {
+                if launch_external(other) {
+                    self.show_toast(&format!("Opening {}…", app_entry(other).name));
+                } else {
+                    self.show_toast(&format!("Could not open {}", app_entry(other).name));
+                }
+            }
         }
     }
 
@@ -471,7 +498,7 @@ impl DesktopApp {
         self.net_action_rx = Some(rx_res);
     }
 
-    fn paint_wallpaper(&self, painter: &egui::Painter, rect: Rect) {
+    fn paint_wallpaper(&mut self, ctx: &egui::Context, painter: &egui::Painter, rect: Rect) {
         fn bloom(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, layers: u32) {
             for i in 0..layers {
                 let t = i as f32 / layers as f32;
@@ -484,12 +511,46 @@ impl DesktopApp {
                 );
             }
         }
-        let id = self
-            .prefs
-            .wallpaper
-            .strip_prefix("image:")
-            .map(|_| "bloom")
-            .unwrap_or(self.prefs.wallpaper.as_str());
+        // Real picture first: a custom image or one of the built-in presets
+        // installed in /usr/share/backgrounds/infinity (or the user's home).
+        let ppp = ctx.pixels_per_point();
+        let w_px = (rect.width() * ppp).round().max(1.0) as u32;
+        let h_px = (rect.height() * ppp).round().max(1.0) as u32;
+        let image_path = match self.prefs.wallpaper.strip_prefix("image:") {
+            Some(path) => Some(path.to_string()),
+            None => {
+                let preset = self.prefs.wallpaper.as_str();
+                let user_file = format!(
+                    "{}/.local/share/backgrounds/infinity/{preset}.png",
+                    system::home_dir()
+                );
+                if std::path::Path::new(&user_file).is_file() {
+                    Some(user_file)
+                } else {
+                    icons::wallpaper_file(preset)
+                }
+            }
+        };
+        if let Some(path) = image_path {
+            if let Some(tex) = self.icons.wallpaper(ctx, &path, w_px, h_px) {
+                painter.image(
+                    tex.id(),
+                    rect,
+                    Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                return;
+            }
+        }
+        // Fallback (no picture file): procedural gradient wallpaper.
+        let id = match self.prefs.wallpaper.as_str() {
+            "ocean" => "ocean",
+            "sunset" => "sunset",
+            "aurora" => "aurora",
+            "lilac" => "lilac",
+            "graphite" => "graphite",
+            _ => "bloom",
+        };
         let (bg, c1, c2, c3) = match id {
             "ocean" => (
                 Color32::from_rgb(0x04, 0x12, 0x20),
@@ -600,16 +661,19 @@ impl DesktopApp {
             );
         }
         let icon_rect = Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.top() + 30.0),
-            Vec2::splat(48.0),
+            Pos2::new(rect.center().x, rect.top() + 32.0),
+            Vec2::splat(54.0),
         );
-        paint_app_icon(ui, icon_rect, app.icon);
-        painter.text(
-            Pos2::new(rect.center().x, rect.bottom() - 16.0),
-            Align2::CENTER_CENTER,
+        let tex = self
+            .icons
+            .texture(ui.ctx(), app.icon, icon_px(ui.ctx(), icon_rect));
+        paint_icon(ui, icon_rect, tex.as_ref(), app.icon);
+        paint_label_shadow(
+            &painter,
+            Pos2::new(rect.center().x, rect.bottom() - 15.0),
             app.name,
             FontId::proportional(11.5),
-            Color32::from_rgb(0xEA, 0xEF, 0xF8),
+            Color32::from_rgb(0xF4, 0xF7, 0xFD),
         );
         if resp.clicked() {
             self.context_menu = None;
@@ -637,15 +701,15 @@ impl DesktopApp {
         for id in &order {
             let app = app_entry(*id);
             let rect = Rect::from_min_size(
-                Pos2::new(screen.left() + 16.0, screen.top() + y),
-                Vec2::new(88.0, 86.0),
+                Pos2::new(screen.left() + 14.0, screen.top() + y),
+                Vec2::new(96.0, 96.0),
             );
             // Hide the source icon while it is dragged; a floating copy
             // follows the pointer below.
             if dragging != Some(*id) {
                 self.desktop_icon(ui, ctx, app, rect);
             }
-            y += 92.0;
+            y += 102.0;
         }
 
         // Drag-and-drop reorder: drag a desktop icon onto another slot.
@@ -653,20 +717,20 @@ impl DesktopApp {
             let pointer = ctx.input(|i| i.pointer.latest_pos());
             if let Some(p) = pointer {
                 let app = app_entry(drag_id);
-                let ghost = Rect::from_center_size(p, Vec2::new(88.0, 86.0));
+                let ghost = Rect::from_center_size(p, Vec2::new(96.0, 96.0));
                 ui.painter().rect_filled(
                     ghost,
                     Rounding::same(10.0),
-                    Color32::from_black_alpha(110),
+                    Color32::from_black_alpha(120),
                 );
-                paint_app_icon(
-                    ui,
-                    Rect::from_center_size(Pos2::new(p.x, p.y - 10.0), Vec2::splat(48.0)),
-                    app.icon,
-                );
-                ui.painter().text(
-                    Pos2::new(p.x, p.y + 30.0),
-                    Align2::CENTER_CENTER,
+                let ghost_icon =
+                    Rect::from_center_size(Pos2::new(p.x, p.y - 8.0), Vec2::splat(54.0));
+                let tex = self.icons.texture(ctx, app.icon, icon_px(ctx, ghost_icon));
+                paint_icon(ui, ghost_icon, tex.as_ref(), app.icon);
+                let painter = ui.painter().clone();
+                paint_label_shadow(
+                    &painter,
+                    Pos2::new(p.x, p.y + 34.0),
                     app.name,
                     FontId::proportional(11.5),
                     Color32::WHITE,
@@ -674,7 +738,7 @@ impl DesktopApp {
             }
             if ctx.input(|i| i.pointer.any_released()) {
                 if let Some(p) = pointer {
-                    let slot = ((p.y - screen.top() - 65.0) / 92.0).round() as i32;
+                    let slot = ((p.y - screen.top() - 65.0) / 102.0).round() as i32;
                     let slot = slot.clamp(0, order.len() as i32 - 1) as usize;
                     if let Some(from) = self.icon_order.iter().position(|id| *id == drag_id) {
                         if from != slot {
@@ -699,8 +763,14 @@ impl DesktopApp {
             Vec2::new(screen.width(), TASKBAR_H),
         );
         let p = ui.painter().clone();
-        p.rect_filled(bar, Rounding::ZERO, Color32::from_rgb(0x10, 0x13, 0x1C));
-        p.hline(bar.x_range(), bar.top(), Stroke::new(1.0, theme::BORDER));
+        // Glass taskbar: a translucent dark fill lets the wallpaper glow through.
+        p.rect_filled(bar, Rounding::ZERO, Color32::from_rgba_unmultiplied(10, 13, 22, 212));
+        p.rect_filled(
+            Rect::from_min_size(bar.min, Vec2::new(bar.width(), 16.0)),
+            Rounding::ZERO,
+            Color32::from_white_alpha(7),
+        );
+        p.hline(bar.x_range(), bar.top(), Stroke::new(1.0, Color32::from_white_alpha(24)));
 
         let center_y = bar.center().y;
         let anchor_x = if self.prefs.taskbar_align == "left" {
@@ -782,8 +852,9 @@ impl DesktopApp {
             if resp.hovered() || resp.is_pointer_button_down_on() {
                 p.rect_filled(r, Rounding::same(8.0), theme::ELEVATED);
             }
-            let tile = Rect::from_center_size(r.center(), Vec2::splat(28.0));
-            paint_app_icon(ui, tile, app.icon);
+            let tile = Rect::from_center_size(r.center(), Vec2::splat(30.0));
+            let tex = self.icons.texture(ui.ctx(), app.icon, icon_px(ui.ctx(), tile));
+            paint_icon(ui, tile, tex.as_ref(), app.icon);
             if running {
                 p.rect_filled(
                     Rect::from_center_size(
@@ -801,8 +872,10 @@ impl DesktopApp {
                     if self.network_open {
                         self.start_scan(true);
                     }
+                } else if launch_external(*id) {
+                    self.show_toast(&format!("Opening {}…", app.name));
                 } else {
-                    launch_external(*id);
+                    self.show_toast(&format!("Could not open {}", app.name));
                 }
             }
             if resp.hovered() {
@@ -859,16 +932,19 @@ impl DesktopApp {
                     } else {
                         title
                     };
-                    let tint = if w.activated {
-                        self.prefs.accent
-                    } else {
-                        Color32::from_rgb(0x7A, 0x8A, 0xA6)
-                    };
-                    p.rect_filled(
-                        Rect::from_center_size(Pos2::new(r.left() + 17.0, r.center().y), Vec2::splat(18.0)),
-                        Rounding::same(5.0),
-                        tint,
+                    // Real app icon for the window (never a blank or letter tile).
+                    let icon_rect = Rect::from_center_size(
+                        Pos2::new(r.left() + 17.0, r.center().y),
+                        Vec2::splat(20.0),
                     );
+                    let px = icon_px(ui.ctx(), icon_rect);
+                    let tex = match app_id_for_window(w) {
+                        Some(aid) => self.icons.texture(ui.ctx(), app_entry(aid).icon, px),
+                        None => self
+                            .icons
+                            .texture_for_window(ui.ctx(), &w.app_id, &w.title, px),
+                    };
+                    paint_icon(ui, icon_rect, tex.as_ref(), IconKind::Generic);
                     p.text(
                         Pos2::new(r.left() + 30.0, r.center().y),
                         Align2::LEFT_CENTER,
@@ -1063,10 +1139,10 @@ impl DesktopApp {
         if !self.launcher_open {
             return;
         }
-        let width = 520.0;
-        let height = 460.0;
+        let width = 536.0;
+        let height = 486.0;
         let pos = Pos2::new(
-            (screen.center().x - 250.0 - width / 2.0).clamp(20.0, screen.right() - width - 20.0),
+            (screen.center().x - width / 2.0).clamp(20.0, screen.right() - width - 20.0),
             screen.bottom() - TASKBAR_H - 12.0 - height,
         );
         let menu_rect = Rect::from_min_size(pos, Vec2::new(width, height));
@@ -1078,13 +1154,18 @@ impl DesktopApp {
         let mut search = self.start_search.clone();
         let focus = self.focus_search;
         self.focus_search = false;
+        let start_px = (40.0 * ctx.pixels_per_point()).round().max(16.0) as u32;
+        let start_icons: Vec<(AppId, Option<TextureHandle>)> = APPS
+            .iter()
+            .map(|app| (app.id, self.icons.texture(ctx, app.icon, start_px)))
+            .collect();
 
         egui::Area::new(egui::Id::new("start-menu"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(0x14, 0x18, 0x23))
+                    .fill(Color32::from_rgba_unmultiplied(18, 22, 34, 246))
                     .rounding(Rounding::same(12.0))
                     .stroke(Stroke::new(1.0, theme::BORDER))
                     .shadow(theme::popup_shadow())
@@ -1113,48 +1194,68 @@ impl DesktopApp {
                         egui::ScrollArea::vertical()
                             .max_height(list_h.max(120.0))
                             .show(ui, |ui| {
-                                for app in APPS {
-                                    if !query.is_empty()
-                                        && !app.name.to_lowercase().contains(&query)
-                                        && !app.subtitle.to_lowercase().contains(&query)
-                                    {
-                                        continue;
-                                    }
-                                    let (row_rect, resp) = ui.allocate_exact_size(
-                                        Vec2::new(ui.available_width(), 48.0),
-                                        egui::Sense::click(),
-                                    );
-                                    if resp.hovered() {
-                                        ui.painter().rect_filled(
-                                            row_rect,
-                                            Rounding::same(6.0),
-                                            theme::ELEVATED,
-                                        );
-                                    }
-                                    let icon_rect = Rect::from_min_size(
-                                        Pos2::new(row_rect.left() + 4.0, row_rect.top() + 7.0),
-                                        Vec2::splat(34.0),
-                                    );
-                                    paint_app_icon(ui, icon_rect, app.icon);
-                                    ui.painter().text(
-                                        Pos2::new(row_rect.left() + 50.0, row_rect.top() + 16.0),
-                                        Align2::LEFT_CENTER,
-                                        app.name,
-                                        FontId::proportional(13.5),
-                                        theme::TEXT,
-                                    );
-                                    ui.painter().text(
-                                        Pos2::new(row_rect.left() + 50.0, row_rect.top() + 33.0),
-                                        Align2::LEFT_CENTER,
-                                        app.subtitle,
-                                        FontId::proportional(11.0),
-                                        theme::TEXT_DIM,
-                                    );
-                                    if resp.clicked() {
-                                        launch = Some(app.id);
-                                    }
-                                    ui.add_space(2.0);
-                                }
+                                // Pinned app grid (Windows 11 style): large,
+                                // sharp app icons with the app name below.
+                                egui::Grid::new("start-pinned-grid")
+                                    .num_columns(4)
+                                    .spacing([6.0, 6.0])
+                                    .show(ui, |ui| {
+                                        let mut col = 0;
+                                        for app in APPS {
+                                            if !query.is_empty()
+                                                && !app.name.to_lowercase().contains(&query)
+                                                && !app.subtitle.to_lowercase().contains(&query)
+                                            {
+                                                continue;
+                                            }
+                                            let (tile, resp) = ui.allocate_exact_size(
+                                                Vec2::new(108.0, 96.0),
+                                                egui::Sense::click(),
+                                            );
+                                            if resp.hovered() {
+                                                ui.painter().rect_filled(
+                                                    tile,
+                                                    Rounding::same(9.0),
+                                                    theme::ELEVATED,
+                                                );
+                                                ui.painter().rect_stroke(
+                                                    tile,
+                                                    Rounding::same(9.0),
+                                                    Stroke::new(1.0, theme::BORDER_STRONG),
+                                                );
+                                            }
+                                            let icon_rect = Rect::from_center_size(
+                                                Pos2::new(tile.center().x, tile.top() + 35.0),
+                                                Vec2::splat(44.0),
+                                            );
+                                            let tex = start_icons
+                                                .iter()
+                                                .find(|(id, _)| *id == app.id)
+                                                .and_then(|(_, t)| t.as_ref());
+                                            paint_icon(ui, icon_rect, tex, app.icon);
+                                            ui.painter().text(
+                                                Pos2::new(tile.center().x, tile.bottom() - 15.0),
+                                                Align2::CENTER_CENTER,
+                                                app.name,
+                                                FontId::proportional(11.5),
+                                                theme::TEXT,
+                                            );
+                                            if resp.clicked() {
+                                                launch = Some(app.id);
+                                            }
+                                            if resp.hovered() {
+                                                resp.on_hover_text(app.subtitle);
+                                            }
+                                            col += 1;
+                                            if col == 4 {
+                                                col = 0;
+                                                ui.end_row();
+                                            }
+                                        }
+                                        if col != 0 {
+                                            ui.end_row();
+                                        }
+                                    });
                             });
 
                         ui.add_space(8.0);
@@ -1246,7 +1347,7 @@ impl DesktopApp {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(0x14, 0x18, 0x23))
+                    .fill(Color32::from_rgba_unmultiplied(18, 22, 34, 246))
                     .rounding(Rounding::same(12.0))
                     .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
                     .shadow(theme::popup_shadow())
@@ -1447,7 +1548,7 @@ impl DesktopApp {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(0x14, 0x18, 0x23))
+                    .fill(Color32::from_rgba_unmultiplied(18, 22, 34, 246))
                     .rounding(Rounding::same(12.0))
                     .stroke(Stroke::new(1.0, theme::BORDER))
                     .shadow(theme::popup_shadow())
@@ -1791,7 +1892,7 @@ impl DesktopApp {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(0x14, 0x18, 0x23))
+                    .fill(Color32::from_rgba_unmultiplied(18, 22, 34, 246))
                     .rounding(Rounding::same(10.0))
                     .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
                     .shadow(theme::popup_shadow())
@@ -1850,7 +1951,7 @@ impl DesktopApp {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(0x14, 0x18, 0x23))
+                    .fill(Color32::from_rgba_unmultiplied(18, 22, 34, 246))
                     .rounding(Rounding::same(10.0))
                     .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
                     .shadow(theme::popup_shadow())
@@ -1906,7 +2007,12 @@ impl DesktopApp {
                 "select_all" => {
                     self.select_all = true;
                 }
-                "wallpaper" | "settings" => {
+                "wallpaper" => {
+                    if launch_settings_page("--personalization") {
+                        self.show_toast("Opening wallpaper settings…");
+                    }
+                }
+                "settings" => {
                     launch_external(AppId::Settings);
                 }
                 "screenshot" => self.screenshot_feedback(),
@@ -1976,16 +2082,7 @@ impl eframe::App for DesktopApp {
             .frame(egui::Frame::none())
             .show(ctx, |ui| {
                 let screen = ui.max_rect();
-                self.paint_wallpaper(ui.painter(), screen);
-                if let Some(path) = self.prefs.wallpaper.strip_prefix("image:") {
-                    if std::path::Path::new(path).is_file() {
-                        ui.put(
-                            screen,
-                            egui::Image::new(format!("file://{path}"))
-                                .fit_to_exact_size(screen.size()),
-                        );
-                    }
-                }
+                self.paint_wallpaper(ctx, ui.painter(), screen);
 
                 // Clicking the desktop closes the Start menu and Wi-Fi panel.
                 let bg = ui.interact(
@@ -2063,9 +2160,47 @@ fn app_window_matches(id: AppId, w: &WindowInfo) -> bool {
     }
 }
 
-fn paint_app_icon(ui: &egui::Ui, rect: Rect, icon: IconKind) {
+/// Pinned taskbar / shell app that belongs to an open window.
+fn app_id_for_window(w: &WindowInfo) -> Option<AppId> {
+    [
+        AppId::Files,
+        AppId::Notepad,
+        AppId::Brave,
+        AppId::Terminal,
+        AppId::Software,
+        AppId::Settings,
+        AppId::Monitor,
+    ]
+    .into_iter()
+    .find(|id| app_window_matches(*id, w))
+}
+
+/// Centered label with a soft dark shadow, readable on bright wallpapers.
+fn paint_label_shadow(p: &egui::Painter, pos: Pos2, text: &str, font: FontId, color: Color32) {
+    p.text(
+        pos + Vec2::new(0.0, 1.0),
+        Align2::CENTER_CENTER,
+        text,
+        font.clone(),
+        Color32::from_black_alpha(190),
+    );
+    p.text(pos, Align2::CENTER_CENTER, text, font, color);
+}
+
+/// Draw an app icon. Uses the pre-sized sharp texture when one exists,
+/// otherwise a crisp vector glyph (installer, generic windows).
+fn paint_icon(ui: &egui::Ui, rect: Rect, tex: Option<&TextureHandle>, kind: IconKind) {
+    if let Some(tex) = tex {
+        ui.painter().image(
+            tex.id(),
+            rect,
+            Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        return;
+    }
     // Installer icon: green download arrow into a disk tray (drawn, no PNG).
-    if let IconKind::Installer = icon {
+    if let IconKind::Installer = kind {
         let p = ui.painter().clone();
         let green = Color32::from_rgb(0x4D, 0xFF, 0x7C);
         p.rect_filled(rect, Rounding::same(rect.width() * 0.22), Color32::from_rgb(0x08, 0x33, 0x1B));
@@ -2101,24 +2236,37 @@ fn paint_app_icon(ui: &egui::Ui, rect: Rect, icon: IconKind) {
         }
         return;
     }
-    let source = match icon {
-        IconKind::Terminal => egui::include_image!("../assets/infinity-terminal.png"),
-        IconKind::Files => egui::include_image!("../assets/files.png"),
-        IconKind::Notepad => egui::include_image!("../assets/notepad.png"),
-        IconKind::Brave => egui::include_image!("../assets/brave.png"),
-        IconKind::ThisPc => egui::include_image!("../assets/thispc.png"),
-        IconKind::Network => egui::include_image!("../assets/network.png"),
-        IconKind::Monitor => egui::include_image!("../assets/monitor.png"),
-        IconKind::Software => egui::include_image!("../assets/software.png"),
-        IconKind::Settings => egui::include_image!("../assets/settings.png"),
-        IconKind::Installer => unreachable!(),
-        IconKind::Screenshot => egui::include_image!("../assets/screenshot.png"),
-        IconKind::Trash => egui::include_image!("../assets/trash.png"),
-    };
-    egui::Image::new(source)
-        .fit_to_exact_size(rect.size())
-        .rounding((rect.width() * 0.2).min(10.0))
-        .paint_at(ui, rect);
+    // Generic application window glyph for apps without a resolvable icon.
+    let p = ui.painter().clone();
+    let radius = rect.width() * 0.22;
+    p.rect_filled(rect, Rounding::same(radius), theme::ELEVATED);
+    p.rect_stroke(
+        rect,
+        Rounding::same(radius),
+        Stroke::new(1.0, theme::BORDER_STRONG),
+    );
+    let win = Rect::from_center_size(
+        rect.center(),
+        Vec2::new(rect.width() * 0.52, rect.height() * 0.42),
+    );
+    p.rect_stroke(
+        win,
+        Rounding::same(rect.width() * 0.06),
+        Stroke::new(1.4, theme::TEXT),
+    );
+    p.hline(
+        win.x_range(),
+        win.top() + win.height() * 0.32,
+        Stroke::new(1.2, theme::TEXT),
+    );
+    p.circle_filled(
+        Pos2::new(
+            win.left() + win.height() * 0.16,
+            win.top() + win.height() * 0.16,
+        ),
+        rect.width() * 0.028,
+        theme::ACCENT_CYAN,
+    );
 }
 
 fn draw_wifi_glyph(p: &egui::Painter, base: Pos2, color: Color32) {
@@ -2166,12 +2314,17 @@ fn main() -> eframe::Result<()> {
     if std::env::var("SHELL").map(|s| s.is_empty()).unwrap_or(true) {
         std::env::set_var("SHELL", "/bin/bash");
     }
+    // Borderless maximized window instead of a fullscreen toplevel: the desktop
+    // stays on the normal window layer, so application windows opened from the
+    // desktop, Start menu or taskbar appear above it at once instead of hiding
+    // behind a fullscreen shell.
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Infinity OS Desktop")
+            .with_app_id("infinity-desktop")
             .with_decorations(false)
-            .with_fullscreen(true)
-            .with_inner_size([1280.0, 800.0]),
+            .with_maximized(true)
+            .with_inner_size([1366.0, 768.0]),
         ..Default::default()
     };
     eframe::run_native(

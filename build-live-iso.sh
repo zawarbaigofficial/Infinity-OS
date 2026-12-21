@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Infinity OS 1.0 Beta 2 — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
+# Infinity OS 1.0 Beta 3 — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
 #
 # Builds a bootable UEFI + BIOS ISO in a few minutes instead of bootstrapping
 # and apt-installing a full Ubuntu system:
@@ -34,7 +34,7 @@ LIMINE_DIR="${BUILD_DIR}/limine"
 APPS_DIR="${APPS_DIR:-${BUILD_DIR}/apps}"
 DISTRO_SUITE="${DISTRO_SUITE:-resolute}"
 MIRROR="${MIRROR:-http://archive.ubuntu.com/ubuntu}"
-ISO_NAME="${ISO_NAME:-infinity-os-1.0.0-beta.2-x86_64-live.iso}"
+ISO_NAME="${ISO_NAME:-infinity-os-1.0.0-beta.3-x86_64-live.iso}"
 MAINLINE_KERNEL="${MAINLINE_KERNEL:-7.3.9}"
 KERNEL_BASE_URL="${KERNEL_BASE_URL:-https://kernel.ubuntu.com/mainline}"
 
@@ -163,10 +163,14 @@ install_rootfs_packages() {
   # Software center and package backends. Install one by one so an optional
   # package that is missing from the archive cannot stop the ISO build.
   local pkg
+  # Snap is not part of Infinity OS: only Ubuntu APT packages and Flatpak
+  # (Flathub) are supported. Audio (PipeWire) and Bluetooth (bluez) are
+  # installed so sound and Bluetooth work like on Ubuntu.
   for pkg in gnome-software packagekit flatpak gnome-software-plugin-flatpak \
-    gnome-software-plugin-snap snapd polkitd locales gdisk parted dosfstools \
+    polkitd locales gdisk parted dosfstools \
     fdisk efibootmgr initramfs-tools grub-common grub2-common \
-    grub-efi-amd64-bin grub-pc-bin; do
+    grub-efi-amd64-bin grub-pc-bin \
+    pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils bluez; do
     if ! chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
         apt-get install -y --no-install-recommends "${pkg}" >/dev/null 2>&1; then
       warn "optional package ${pkg} is not available in ${DISTRO_SUITE}; continuing"
@@ -781,8 +785,11 @@ MIMEEOF
   # labwc runs autostart with WAYLAND_DISPLAY set, so GUI apps start only
   # once the compositor is really up.
   cat > "${home}/.config/labwc/autostart" <<'EOF'
-# Native Rust desktop shell: wallpaper, top bar, desktop icons, dock.
-infinity-desktop >/tmp/infinity-desktop.log 2>&1 < /dev/null &
+# Native Rust desktop shell: wallpaper, taskbar, desktop icons, Start menu.
+# One instance only: a compositor restart must not stack two desktops.
+if ! pgrep -x infinity-desktop >/dev/null 2>&1; then
+  infinity-desktop >/tmp/infinity-desktop.log 2>&1 < /dev/null &
+fi
 # Also show its early output on the serial console for CI logs.
 ( sleep 6; cat /tmp/infinity-desktop.log > /dev/ttyS0 2>/dev/null || true ) &
 EOF
@@ -890,7 +897,9 @@ install_apps() {
   install_binary "${bin}/infinity-terminal" "/usr/bin/infinity-terminal"
   install_binary "${bin}/infinity-settings" "/usr/bin/infinity-settings"
 
-  # Consistent Windows 11 style icons for every app.
+  # Consistent Windows 11 style icons for every app. The original upstream
+  # icons (Brave, Infinity File Manager, Infinity Task Manager) are installed
+  # from their packages below and win at runtime; these are the bundled icons.
   local icon_pair asset name
   for icon_pair in "infinity-terminal:infinity-terminal" "files:infinity-file-manager" \
     "brave:brave-browser" "monitor:infinity-task-manager" "network:infinity-network" \
@@ -903,6 +912,20 @@ install_apps() {
     install -Dm0644 "${RUST_DIR}/crates/infinity-desktop/assets/${asset}.png" \
       "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/${name}.png"
   done
+  install -Dm0644 "${RUST_DIR}/crates/infinity-desktop/assets/notepad.png" \
+    "${ROOTFS}/usr/share/icons/hicolor/512x512/apps/infinity-notepad.png"
+
+  # Built-in desktop wallpapers (Settings -> Personalization and the desktop
+  # right-click menu switch between them live).
+  if [ -d "${RUST_DIR}/crates/infinity-desktop/assets/wallpapers" ]; then
+    mkdir -p "${ROOTFS}/usr/share/backgrounds/infinity"
+    cp -a "${RUST_DIR}/crates/infinity-desktop/assets/wallpapers/." \
+      "${ROOTFS}/usr/share/backgrounds/infinity/"
+    chmod 0644 "${ROOTFS}/usr/share/backgrounds/infinity/"*.png 2>/dev/null || true
+  fi
+  if [ -x /usr/bin/gtk-update-icon-cache ]; then
+    gtk-update-icon-cache -f -t "${ROOTFS}/usr/share/icons/hicolor" >/dev/null 2>&1 || true
+  fi
 
   # Screenshot (grim on Wayland), internet time sync and Wi-Fi diagnostics.
   install -Dm0755 "${RUST_DIR}/desktop/infinity-screenshot.sh" \
@@ -923,10 +946,8 @@ install_apps() {
     mkdir -p "${ROOTFS}/opt/infinity-notepad" "${ROOTFS}/var/lib/infinity-notepad"
     install_binary "${np}/infinity-notepad" "/opt/infinity-notepad/infinity-notepad"
     printf '%s\n' "$(cat "${np}/version" 2>/dev/null || echo '')" > "${ROOTFS}/opt/infinity-notepad/version"
-    if [ -f "${np}/infinity-notepad.png" ]; then
-      install -Dm0644 "${np}/infinity-notepad.png" \
-        "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/infinity-notepad.png"
-    fi
+    # Icon: the new notepad-and-pencil icon installed in install_apps above is
+    # used instead of the upstream initials icon ("IN|").
     cat > "${ROOTFS}/usr/lib/infinity/infinity-notepad-update" <<'EOF'
 #!/bin/sh
 # Update Infinity Notepad to the latest GitHub release when available.

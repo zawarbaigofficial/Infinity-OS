@@ -84,6 +84,14 @@
   </keyboard>
 
   <windowRules>
+    <!-- Desktop shell: borderless, hidden from the task list and kept at the
+         bottom of the window stack, so application windows opened from the
+         desktop, Start menu or taskbar always show above it at once. -->
+    <windowRule identifier="infinity-desktop" serverDecoration="no">
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <action name="Lower" />
+    </windowRule>
     <windowRule title="Infinity Task Manager*" serverDecoration="yes">
       <action name="SnapToRegion" region="app-window" />
     </windowRule>
@@ -97,6 +105,9 @@
       <action name="SnapToRegion" region="app-window" />
     </windowRule>
     <windowRule title="Settings" serverDecoration="yes">
+      <action name="SnapToRegion" region="app-window" />
+    </windowRule>
+    <windowRule identifier="infinity-settings" serverDecoration="yes">
       <action name="SnapToRegion" region="app-window" />
     </windowRule>
     <windowRule identifier="infinity-notepad" serverDecoration="yes">
