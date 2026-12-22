@@ -114,7 +114,7 @@ Rules:
 
 ### 2026-12-21 — GPL-3.0-or-later licensing, NOTICE.md and SPDX headers
 - **Agent:** Buffy (Freebuff)
-- **Commit:** `pending` (waiting for user review before commit)
+- **Commit:** `d8d3d91`
 - **Changed:** Added the full unmodified GNU GPL v3.0 text as `LICENSE`
   (copied from `/usr/share/common-licenses/GPL-3`). Added `NOTICE.md` with
   the beta/as-is disclaimer, component license breakdown (Infinity Desktop +
@@ -136,7 +136,7 @@ Rules:
 - **Checked:** `cargo check --workspace` still passes; `sh -n`/`bash -n` on the
   edited scripts; header scan of all `.rs`/`.sh` files.
 - **Not checked:** No runtime or ISO build here (comment-only source changes).
-- **Next:** User reviews the diff and commits; then run CI if pushed.
+- **Next:** Watch the CI run for this push (ISO build + QEMU boot + release job).
 
 ### 2026-12-21 — Beta laptop fixes: labwc 0.9, panel split, touchpad, icons, disks, docs for contributors
 - **Agent:** Buffy (Freebuff)
