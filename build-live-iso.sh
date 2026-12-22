@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Infinity OS Contributors
 # Infinity OS 1.0 Beta — fast x86_64 live ISO builder on Ubuntu 26.04 LTS.
 #
 # Builds a bootable UEFI + BIOS ISO in a few minutes instead of bootstrapping

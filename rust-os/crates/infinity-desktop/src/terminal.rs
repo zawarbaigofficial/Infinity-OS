@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! Infinity Terminal: an integrated, tabbed terminal emulator.
 //!
 //! Built on `egui_term` (egui 0.29) with a custom Windows 11 style window

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Infinity OS Contributors
 # Infinity OS live boot: stage 1 (initramfs).
 #
 # Searches partitions only (never whole disks such as /dev/sda or /dev/nvme0n1):

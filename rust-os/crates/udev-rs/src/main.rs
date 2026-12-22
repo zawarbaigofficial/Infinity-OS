@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 use std::env;
 use std::fs;
 use std::path::Path;

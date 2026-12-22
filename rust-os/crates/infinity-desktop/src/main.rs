@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! infinity-desktop — the Infinity OS desktop background.
 //!
 //! This window draws the wallpaper, the desktop shortcuts and the desktop

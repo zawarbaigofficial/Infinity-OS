@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Infinity OS Contributors
 # Infinity OS Wi-Fi diagnostics.
 # Usage: infinity-wifi-report [output-file]
 # Default output: <home>/wifi-report.txt

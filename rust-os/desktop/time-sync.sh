@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Infinity OS Contributors
 # Sync the live clock from an HTTPS time server (HTTP Date header).
 # Works when only HTTPS/DNS is available; no systemd or NTP daemon needed.
 i=0

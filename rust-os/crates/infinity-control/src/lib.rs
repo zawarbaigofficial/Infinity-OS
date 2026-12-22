@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! Shared helpers for Infinity Settings and the other Infinity control apps.
 #![allow(float_literal_f32_fallback)]
 

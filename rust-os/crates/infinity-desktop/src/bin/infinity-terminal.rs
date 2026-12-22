@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! Infinity Terminal — a real compositor-managed Wayland window.
 //!
 //! labwc decorates, moves, resizes, maximizes, snaps and Alt+Tabs this window.

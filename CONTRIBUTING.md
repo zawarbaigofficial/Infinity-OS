@@ -86,6 +86,9 @@ Do not run `npx convex` or similar services; this project has no web backend.
 
 ## Licence
 
-By contributing you agree that your work is licensed under the same licence
-as the project (MIT OR Apache-2.0 for the Rust crates; see the upstream
-licences for fetched apps and themes).
+By contributing you agree that your work is licensed under the same license
+as the project: the GNU General Public License v3.0 or later
+(GPL-3.0-or-later) for Infinity Desktop and the OS build scripts. See
+[`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md). The vendored `egui_term`
+crate keeps its MIT license, and fetched upstream apps and themes keep their
+own licenses.

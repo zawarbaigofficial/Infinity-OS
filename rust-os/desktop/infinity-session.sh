@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Infinity OS Contributors
 # Infinity OS desktop session.
 # Started by infinity-init as PID 1's child. Sets up the Wayland display stack,
 # services (udev, D-Bus, NetworkManager, audio, Bluetooth, seatd) and labwc

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Infinity OS Contributors
 # Infinity OS screenshot helper (Wayland / wlroots screencopy via grim).
 USER_HOME="${HOME:-/home/$(id -un 2>/dev/null || echo live)}"
 DIR="$USER_HOME/Pictures"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 #![allow(float_literal_f32_fallback)]
 //! Modern Windows 11 inspired theme for the Infinity OS desktop shell.
 //!

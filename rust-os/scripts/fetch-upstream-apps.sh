@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Infinity OS Contributors
 # Fetches the upstream applications that Infinity OS packages into the live image.
 #
 #  * Infinity Task Manager — the default system monitor (Tauri + Rust):

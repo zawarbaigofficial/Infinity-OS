@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! infinity-panel — always-on-top taskbar and its popup windows.
 //!
 //! The taskbar is its own window (`infinity-taskbar`) that labwc pins to the

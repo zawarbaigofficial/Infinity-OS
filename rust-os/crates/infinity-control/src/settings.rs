@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! Infinity Settings — native Rust settings app for Infinity OS.
 //!
 //! Real system integration: themes/icons/cursors, wallpaper and accent, Ubuntu APT sources and

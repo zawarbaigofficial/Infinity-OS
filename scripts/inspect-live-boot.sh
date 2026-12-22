@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Infinity OS Contributors
 # Inspect Infinity OS live boot configuration.
 # Run from a live USB, other live system, or chroot environment.
 # Usage:

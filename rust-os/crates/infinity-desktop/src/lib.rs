@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! Shared library for the Infinity OS desktop shell, the taskbar/panel
 //! windows and Infinity Terminal.
 //!

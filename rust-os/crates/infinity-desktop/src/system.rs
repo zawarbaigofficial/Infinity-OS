@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! Real system state for the Infinity desktop: settings, battery, clock.
 #![allow(float_literal_f32_fallback)]
 

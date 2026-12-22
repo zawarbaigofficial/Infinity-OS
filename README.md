@@ -168,6 +168,32 @@ build-live-iso.sh          ISO builder (local and CI)
 .github/workflows/         GitHub Actions live ISO build
 ```
 
+## License
+
+Infinity OS is **in beta / active testing** and comes with no warranty. See
+[`NOTICE.md`](NOTICE.md) for the beta disclaimer, the component license list
+and the trademark notice.
+
+Infinity OS is free software: you can redistribute it and/or modify it under
+the terms of the **GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version (GPL-3.0-or-later)**.
+
+- **Infinity Desktop** (the Rust desktop background, taskbar/panel, terminal,
+  Settings and the other Infinity Rust crates) and the **Infinity OS build
+  scripts** are licensed under **GPL-3.0-or-later**. The full license text is in
+  [`LICENSE`](./LICENSE).
+- **Linux kernel (Ubuntu Mainline):** GPL-2.0.
+- **Ubuntu 26.04 LTS base packages** and the upstream apps and themes fetched
+  at build time remain under their own upstream licenses. The vendored
+  `egui_term` crate stays under MIT.
+- Infinity OS is an independent project. It is not affiliated with, sponsored
+  by, or endorsed by Canonical Ltd. or Ubuntu.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
 ## Notes about the upstream projects
 
 - **Infinity File Manager** is a Linux-only Rust + Slint application. The build

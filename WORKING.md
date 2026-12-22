@@ -112,6 +112,32 @@ Rules:
 
 ## Work log
 
+### 2026-12-21 — GPL-3.0-or-later licensing, NOTICE.md and SPDX headers
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (waiting for user review before commit)
+- **Changed:** Added the full unmodified GNU GPL v3.0 text as `LICENSE`
+  (copied from `/usr/share/common-licenses/GPL-3`). Added `NOTICE.md` with
+  the beta/as-is disclaimer, component license breakdown (Infinity Desktop +
+  build scripts GPL-3.0-or-later, Linux kernel Ubuntu Mainline GPL-2.0, Ubuntu
+  26.04 LTS packages under their own licenses, vendored `egui_term` MIT) and
+  the Canonical/Ubuntu trademark disclaimer. Set the license of the Infinity
+  Rust crates to `GPL-3.0-or-later` (workspace `rust-os/Cargo.toml` and
+  `infinity-desktop`, `infinity-control`, `infinity-init`, `udev-rs` explicit
+  `license = "GPL-3.0-or-later"`). Added SPDX + copyright headers
+  (`Copyright (C) 2026 Infinity OS Contributors`) to 16 original `.rs` files
+  and 10 `.sh` scripts after the shebang. Updated `README.md` with a `## License`
+  section and `CONTRIBUTING.md` licence paragraph. No code logic changed.
+  `rust-os/crates/egui_term/` (vendored, MIT) was left untouched.
+- **Files:** `LICENSE`, `NOTICE.md`, `README.md`, `CONTRIBUTING.md`,
+  `rust-os/Cargo.toml`, `rust-os/crates/{infinity-desktop,infinity-control,infinity-init,udev-rs}/Cargo.toml`,
+  16 `.rs` files in `rust-os/crates/{infinity-desktop,infinity-control,infinity-init,udev-rs}/src`,
+  10 `.sh` files (`build-live-iso.sh`, `rust-os/boot/initramfs-init.sh`,
+  `rust-os/desktop/*.sh`, `rust-os/scripts/*.sh`, `scripts/inspect-live-boot.sh`).
+- **Checked:** `cargo check --workspace` still passes; `sh -n`/`bash -n` on the
+  edited scripts; header scan of all `.rs`/`.sh` files.
+- **Not checked:** No runtime or ISO build here (comment-only source changes).
+- **Next:** User reviews the diff and commits; then run CI if pushed.
+
 ### 2026-12-21 — Beta laptop fixes: labwc 0.9, panel split, touchpad, icons, disks, docs for contributors
 - **Agent:** Buffy (Freebuff)
 - **Commit:** `ed5a570`

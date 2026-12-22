@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 #![allow(float_literal_f32_fallback)]
 //! Real Wi-Fi, Ethernet and NetworkManager state for the desktop shell.
 //!

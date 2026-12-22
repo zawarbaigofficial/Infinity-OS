@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! App icon and wallpaper loading for the Infinity desktop shell.
 //!
 //! Icons come from the original PNG artwork installed on the system (Brave,

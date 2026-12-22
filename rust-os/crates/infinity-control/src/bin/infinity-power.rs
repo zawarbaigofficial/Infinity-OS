@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! infinity-power — power off / restart helper for Infinity OS.
 //!
 //! The desktop session runs as a normal user without systemd or a login

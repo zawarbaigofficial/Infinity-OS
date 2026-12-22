@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Infinity OS Contributors
 //! Live window list for the Infinity taskbar.
 //!
 //! Uses the standard `wlr-foreign-toplevel-management` Wayland protocol that
