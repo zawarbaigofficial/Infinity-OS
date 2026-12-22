@@ -204,6 +204,10 @@ Rules:
   through `nmcli` argv, upstream git clones (File Manager, Zorin themes,
   Limine) are still unpinned, and Brave still runs with `--no-sandbox`;
   those need design decisions, not drive-by fixes.
+- **CI run 50:** failed in the ISO build step: the new kernel CHECKSUMS
+  parser picked the SHA-1 entry (listed first) and compared it as SHA-256,
+  so the pinned-kernel fail-closed check correctly refused the download.
+  Fixed by only accepting 64-hex-digit digests; rerun pending.
 - **Next:** Watch the CI run for this push (ISO build + QEMU boot + release
   job replacing `v1.0.0-beta`); record the run number here; then test the
   installer and Settings on the Dell laptop, especially terminal `sudo`

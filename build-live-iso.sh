@@ -462,7 +462,9 @@ install_mainline_kernel() {
   if [ -n "${checksums}" ]; then
     for name in "${image_deb}" "${modules_deb}"; do
       local want
-      want="$(printf '%s\n' "${checksums}" | awk -v n="${name}" '$2 == n || $2 == "*" n {print $1; exit}')"
+      # CHECKSUMS lists a SHA-1 section before SHA-256; only accept a
+      # 64-hex-digit digest so the SHA-1 entry is never picked by mistake.
+      want="$(printf '%s\n' "${checksums}" | awk -v n="${name}" 'length($1) == 64 && ($2 == n || $2 == "*" n) {print $1; exit}')"
       if [ -n "${want}" ]; then
         if ! printf '%s  %s\n' "${want}" "${debs}/${name}" | sha256sum -c - >/dev/null 2>&1; then
           warn "SHA-256 mismatch for ${name}; refusing the mainline kernel"
