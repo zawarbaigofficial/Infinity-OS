@@ -7,9 +7,14 @@
 # Collects the hardware, driver, firmware, rfkill, NetworkManager and kernel
 # log facts needed to diagnose a Wi-Fi failure. Run it on the live system.
 
+umask 077
 USER_HOME="${HOME:-/home/$(id -un 2>/dev/null || echo live)}"
 out="${1:-${USER_HOME}/wifi-report.txt}"
 mkdir -p "$(dirname "$out")" 2>/dev/null || true
+# The report contains MAC addresses, SSIDs and connection names: keep it
+# private by default and never follow a pre-planted symlink.
+[ -L "$out" ] && rm -f "$out"
+: > "$out" 2>/dev/null && chmod 600 "$out" 2>/dev/null || true
 
 {
   echo "=== Infinity OS Wi-Fi report ==="

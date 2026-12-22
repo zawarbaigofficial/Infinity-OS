@@ -211,8 +211,8 @@ pub fn write_system_file(path: &str, text: &str) -> bool {
     if fs::write(path, text).is_ok() {
         return true;
     }
-    Command::new("sudo")
-        .args(["-n", "tee", "--", path])
+    Command::new("/usr/bin/sudo")
+        .args(["-n", "/usr/bin/tee", "--", path])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -274,32 +274,39 @@ pub fn package_installed(pkg: &str) -> bool {
 }
 
 /// Run an apt command with a non-interactive frontend. Works as root or with
-/// passwordless sudo on the live image.
+/// passwordless sudo on the live image. A non-root desktop user cannot run
+/// apt-get directly, so go through sudo instead of failing on the dpkg lock.
 pub fn apt_command(args: &[&str]) -> String {
-    let env_ok = Command::new("apt-get")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok();
-    if env_ok {
-        match Command::new("apt-get")
+    let is_root = unsafe { libc::getuid() } == 0;
+    let output = if is_root {
+        Command::new("/usr/bin/apt-get")
             .args(args)
             .env("DEBIAN_FRONTEND", "noninteractive")
             .env("APT_LISTCHANGES_FRONTEND", "none")
             .output()
-        {
-            Ok(out) => {
-                let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-                text.push_str(&String::from_utf8_lossy(&out.stderr));
-                text
-            }
-            Err(e) => format!("apt-get failed: {e}"),
-        }
     } else {
-        let mut all = vec!["-n", "apt-get"];
-        all.extend_from_slice(args);
-        cmd_output("sudo", &all)
+        Command::new("/usr/bin/sudo")
+            .arg("-n")
+            .arg("/usr/bin/apt-get")
+            .args(args)
+            .env("DEBIAN_FRONTEND", "noninteractive")
+            .env("APT_LISTCHANGES_FRONTEND", "none")
+            .output()
+    };
+    match output {
+        Ok(out) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+            if text.trim().is_empty() && !out.status.success() {
+                text = format!(
+                    "apt-get failed ({}); on an installed system, run `sudo apt {}` in Infinity Terminal",
+                    out.status,
+                    args.join(" ")
+                );
+            }
+            text
+        }
+        Err(e) => format!("apt-get failed: {e}"),
     }
 }
 

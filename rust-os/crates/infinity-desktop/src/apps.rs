@@ -219,7 +219,24 @@ fn pid_alive(pid: i32) -> bool {
 pub fn popup_pid(mode: &str) -> Option<i32> {
     let text = fs::read_to_string(popup_pid_file(mode)).ok()?;
     let pid = text.trim().parse::<i32>().ok()?;
-    if pid_alive(pid) {
+    if !pid_alive(pid) {
+        return None;
+    }
+    // A stale pid file must never make us signal an unrelated process that
+    // recycled the PID after a panel crash: verify the process really is
+    // this popup before reporting (or closing) it.
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let argv: Vec<String> = cmdline
+        .split(|b| *b == 0)
+        .filter(|part| !part.is_empty())
+        .map(|part| String::from_utf8_lossy(part).into_owned())
+        .collect();
+    let is_panel = argv
+        .first()
+        .map(|exe| exe.rsplit('/').next() == Some("infinity-panel"))
+        .unwrap_or(false);
+    let want = format!("--{mode}");
+    if is_panel && argv.iter().any(|arg| arg == &want) {
         Some(pid)
     } else {
         None
@@ -331,7 +348,7 @@ fn run_power(mode: &str) {
     if direct.map(|s| s.success()).unwrap_or(false) {
         return;
     }
-    let _ = Command::new("sudo")
+    let _ = Command::new("/usr/bin/sudo")
         .args(["-n", "/usr/bin/infinity-power", mode])
         .stdout(Stdio::null())
         .stderr(Stdio::null())

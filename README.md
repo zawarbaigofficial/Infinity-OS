@@ -70,8 +70,10 @@ beta tags); each passing `main` build replaces the old release and its tag.
    **Actions** tab, pick the newest **Build Infinity OS live ISO** run and
    download `infinity-os-live-iso` (30 days) or
    `infinity-os-live-iso-main-<run>` (14 days).
-3. The `release` job reads the `RELEASE` file and publishes the tested ISO
-   once. Change the tag and name in `RELEASE` for the next version.
+3. The `release` job reads the `RELEASE` file, replaces the rolling beta
+   release with the tested ISO, and deletes older releases and tags so only
+   the latest beta remains. Change the tag and name in `RELEASE` for the
+   next version.
 
 The workflow `.github/workflows/build-live-iso.yml` builds the ISO, then runs a
 headless QEMU boot test. The run shows the live boot lines (`live image found`,
@@ -104,7 +106,11 @@ copies the clean live system, installs GRUB for UEFI (with the removable
 `EFI/BOOT/BOOTX64.EFI` fallback) or BIOS, and creates the initramfs.
 
 After installation the computer boots from the disk, and the terminal prompt is
-`<user>@Infinitylinux`.
+`<user>@Infinitylinux`. Note: the installed system currently boots straight
+to your desktop (there is no login/lock screen yet) and the disk is not
+encrypted, so physical access means file access. Your password protects
+`sudo`/admin actions; Infinity Settings uses a narrow passwordless allowlist
+for its own system changes.
 
 ## Build the ISO yourself (Ubuntu 24.04 or newer)
 
@@ -158,6 +164,7 @@ qemu-system-x86_64 -enable-kvm -m 4G -smp 4 \
 ```
 rust-os/
   crates/infinity-desktop  Native Rust desktop shell + Infinity Terminal (egui/eframe)
+  crates/infinity-control  Infinity Settings + setuid infinity-power helper
   crates/egui_term         Vendored egui 0.29 terminal widget
   crates/infinity-init     PID 1 init
   crates/udev-rs           Hardware probe
@@ -237,7 +244,8 @@ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
   windows open above the desktop and never cover the taskbar.
 - **Contributing:** pull requests are welcome. See
   [`CONTRIBUTING.md`](CONTRIBUTING.md) for the workflow, checks and rules, and
-  the pull request and issue templates in `.github/`.
+  the pull request and issue templates in `.github/`. Security problems go
+  through [`SECURITY.md`](SECURITY.md), not public issues.
 - **Infinity Notepad** is the default text-file handler and updates itself from
   its GitHub releases.
 - **Desktop extras:** themes/icons/cursors come from

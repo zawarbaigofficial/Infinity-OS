@@ -44,9 +44,10 @@ Rules:
   `touchpad` with tap-to-click, `/usr/bin/infinity-power` setuid power helper.
   Limine hybrid UEFI + BIOS boot, pinned mainline kernel `7.3.9`. The desktop
   runs as the desktop user via `setpriv` (services start as root first).
-- **Last passing workflow:** run 45 (`7b2c770`), QEMU boot test passed and the
-  release job published **Infinity-OS 1.0 Beta** (`v1.0.0-beta`, prerelease).
-  That release is replaced by the next main build (Beta 2).
+- **Last published release:** **Infinity-OS 1.0 Beta** (`v1.0.0-beta`,
+  prerelease), published 2026-12-22 from `9bf4385`. Verified 2026-12-22:
+  it is the only release and `v1.0.0-beta` the only tag; older numbered-beta
+  releases/tags are gone. Each passing `main` build replaces it.
   URL: https://github.com/zawarbaigofficial/Infinity-OS/releases/tag/v1.0.0-beta
 - **Desktop apps:** Infinity Desktop, Infinity Terminal (green palette, prompt
   `user@Infinitylinux`), Infinity Notepad, Infinity Settings, GNOME Software
@@ -60,8 +61,9 @@ Rules:
   `cfdisk` partitioning, copy of the clean squashfs root (`/mnt/live-ro`),
   GRUB UEFI (normal + removable `EFI/BOOT/BOOTX64.EFI`) or BIOS, initramfs via
   `initramfs-tools`, `/etc/fstab`.
-- **Workflow release job:** now deletes older releases/tags and creates the
-  release from `RELEASE` again (so Beta 2 replaces `v1.0.0-beta`).
+- **Workflow release job:** validates the ISO, checksum and notes first,
+  replaces the `v1.0.0-beta` release, then deletes older releases and orphan
+  tags so only the latest rolling beta remains.
 - **Implementation status:**
   - Ubuntu 26.04 APT: done; works in terminal (`sudo apt update/upgrade/install`)
     and in GNOME Software.
@@ -104,13 +106,109 @@ Rules:
 
 ## Suggested next tasks
 
-- Boot the Beta 2 ISO on the Dell laptop from Ventoy and check the desktop,
-  Xwayland, Intel Wi-Fi firmware (`iwlwifi`), touchpad and terminal prompt.
+- Boot the latest `v1.0.0-beta` ISO on the Dell laptop from Ventoy and check
+  the desktop, Xwayland, Intel Wi-Fi firmware (`iwlwifi`), touchpad and
+  terminal prompt.
 - Run **Install Infinity OS** on a spare disk (or QEMU with a raw disk) and
   check UEFI and BIOS boot, login password, sudo and the desktop after reboot.
 - Add binder-enabled kernel variant for Waydroid only with agreement.
 
 ## Work log
+
+### 2026-12-22 — Security/bug fixes, contributor checks, release cleanup
+- **Agent:** OSBuilder (Muse)
+- **Commit:** `pending` (this commit; CI run recorded in a follow-up entry)
+- **Changed:** Audit fixes, smallest correct set, no refactor:
+  - Rust UB: `setenv`/`unsetenv` were called with non-NUL-terminated `b"TZ"`
+    in the panel clock and Settings timezone apply; now `b"TZ\0"`, and a
+    failed `localtime_r` no longer renders a bogus date.
+  - Settings Restart/Power-off called `reboot(2)` as the desktop user and
+    silently failed; they now use the setuid `/usr/bin/infinity-power`
+    helper (like the panel) and report failure in the status line.
+  - Setuid `infinity-power` resolves `sudo`/`env` by absolute path with a
+    cleared environment and rejects extra arguments.
+  - Popup pid files: a stale PID is only signalled after `/proc/<pid>/cmdline`
+    proves it is that `infinity-panel` popup, so a recycled PID (browser,
+    editor) is never SIGTERMed by clicking Start/quick settings.
+  - Settings no longer interpolates config-file theme names into `sh -c`
+    (gsettings runs with argv); timezone and language values from
+    `settings.conf` are allowlist-validated before reaching root-owned
+    files; cursor size is clamped; the account name for password changes is
+    resolved from the real uid, not the spoofable `USER` environment;
+    password minimum is 8 characters.
+  - `apt_command` ran apt-get as the desktop user and always failed; it now
+    uses passwordless sudo when not root, with an honest fallback message.
+  - Installer: reserved/existing user names (root, live, system accounts)
+    are rejected instead of corrupting `/etc/passwd`; password minimum 8;
+    manual root/EFI/swap partitions must be distinct partitions on the
+    selected disk and UEFI requires an ESP; the installed user no longer
+    gets blanket `NOPASSWD: ALL` — terminal sudo asks for the chosen
+    password and only the exact Settings commands are passwordless
+    (validated with `visudo -cf` at install time); each installed system
+    gets a fresh machine-id instead of the build-time one baked into the ISO.
+  - Session: the configured hostname is applied at boot instead of being
+    overwritten with `Infinitylinux`; the desktop log file is recreated
+    without following a pre-planted symlink as root.
+  - Supply chain: Brave, Infinity Task Manager and Infinity Notepad
+    downloads are SHA-256-verified against the Brave index / GitHub asset
+    digest when published; the Brave index filename is validated; kernel
+    .debs are verified against the mainline `CHECKSUMS` file when present.
+  - Workflow: least-privilege permissions, actions pinned to commit SHAs,
+    checkout credentials are not persisted into the build job that runs
+    upstream fetch/build scripts (failure-log pushes get the token in that
+    step only), `ci-boot-log.txt` is path-ignored like the build log, and
+    the release job validates assets before deleting anything and removes
+    older releases/orphan tags only after the replacement exists.
+  - Second audit round: release job validates tag/notes/prerelease, targets
+    the built commit (`GITHUB_SHA`), only publishes on push to main, and
+    main runs are never cancelled mid-release; cargo builds use `--locked`
+    with lockfile-keyed caches; CI fails if an upstream app is missing
+    instead of publishing an incomplete ISO; a pinned-kernel failure now
+    fails the build instead of silently shipping the host kernel; bind
+    mounts are always cleaned up and checked before `rm -rf`/squashfs;
+    build environment paths are validated; apt mirrors default to HTTPS;
+    downloads are HTTPS-only including redirects and GitHub asset URLs are
+    host/path validated. Installer removes live-only polkit/NetworkManager
+    relaxations from the target, uses a private log/mountpoint with a
+    single-instance lock, shows human disk sizes, requires typing the disk
+    name to erase, rejects mounted/too-small/non-ext4 manual root
+    partitions, and discloses autologin/no-encryption up front. Session
+    validates the desktop account and fails closed instead of running the
+    desktop as root, keeps root `HOME=/root`, and refuses symlinked labwc
+    config paths. Time sync needs two agreeing HTTPS sources within bounds;
+    screenshot/Wi-Fi-report outputs are private; the initramfs rescue shell
+    is serial-console-only with `infinity.debug=1`; `infinity-power`
+    rejects system accounts.
+  - Contributors: new `SECURITY.md` (private reporting, live-vs-installed
+    scope), new **Checks** workflow for pull requests (cargo check, shell
+    syntax, labwc XML; read-only permissions), CONTRIBUTING now describes
+    the real CI triggers and dev setup, README layout/release wording fixed,
+    PR template asks for the `WORKING.md` entry.
+- **Files:** `rust-os/crates/infinity-desktop/src/{system.rs,apps.rs}`,
+  `rust-os/crates/infinity-control/src/{lib.rs,settings.rs,bin/infinity-power.rs}`,
+  `rust-os/desktop/{infinity-install.sh,infinity-session.sh,time-sync.sh,infinity-screenshot.sh,infinity-wifi-report.sh}`,
+  `rust-os/boot/initramfs-init.sh`,
+  `rust-os/scripts/fetch-upstream-apps.sh`, `build-live-iso.sh`,
+  `.github/workflows/{build-live-iso.yml,checks.yml}`,
+  `.github/PULL_REQUEST_TEMPLATE.md`, `SECURITY.md`, `CONTRIBUTING.md`,
+  `README.md`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passes locally; `sh -n`/`bash -n` on every shell script; labwc `rc.xml`
+  XML parse; both workflow YAML files parse; the generated sudoers sample
+  passes `visudo -cf`; GitHub shows exactly one release (`v1.0.0-beta`) and
+  one tag before this push, so there were no older releases left to delete.
+- **Not checked:** No display or real hardware: Settings power buttons,
+  installer partitioning/sudoers on a real disk, Wi-Fi, and the new
+  passwordless-sudo allowlist were not run on a laptop. The ISO build and
+  QEMU boot test are CI's job for this push. Wi-Fi passwords still pass
+  through `nmcli` argv, upstream git clones (File Manager, Zorin themes,
+  Limine) are still unpinned, and Brave still runs with `--no-sandbox`;
+  those need design decisions, not drive-by fixes.
+- **Next:** Watch the CI run for this push (ISO build + QEMU boot + release
+  job replacing `v1.0.0-beta`); record the run number here; then test the
+  installer and Settings on the Dell laptop, especially terminal `sudo`
+  prompting for the password and Settings timezone/firewall/updates still
+  working through the narrow sudoers allowlist.
 
 ### 2026-12-21 — GPL-3.0-or-later licensing, NOTICE.md and SPDX headers
 - **Agent:** Buffy (Freebuff)

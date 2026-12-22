@@ -13,6 +13,7 @@
 - [ ] `rc.xml` parses as XML
 - [ ] Booted the ISO in QEMU or on hardware (say which)
 - [ ] Not checked (say what you could not test)
+- [ ] Added a `WORKING.md` entry at the top of the Work log (same commit)
 
 ## Notes for reviewers
 

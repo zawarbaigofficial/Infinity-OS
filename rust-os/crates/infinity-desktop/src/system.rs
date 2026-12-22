@@ -204,13 +204,13 @@ pub fn clock_strings(prefs: &DesktopPrefs) -> (String, String) {
     if !prefs.timezone.is_empty() && prefs.timezone != "Etc/UTC" {
         if let Ok(zone) = std::ffi::CString::new(prefs.timezone.as_str()) {
             unsafe {
-                libc::setenv(b"TZ".as_ptr() as *const i8, zone.as_ptr(), 1);
+                libc::setenv(b"TZ\0".as_ptr() as *const i8, zone.as_ptr(), 1);
                 tzset();
             }
         }
     } else {
         unsafe {
-            libc::unsetenv(b"TZ".as_ptr() as *const i8);
+            libc::unsetenv(b"TZ\0".as_ptr() as *const i8);
             tzset();
         }
     }
@@ -219,8 +219,9 @@ pub fn clock_strings(prefs: &DesktopPrefs) -> (String, String) {
         .map(|d| d.as_secs())
         .unwrap_or(0) as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe {
-        libc::localtime_r(&secs, &mut tm);
+    let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
+    if !ok {
+        return ("--:--".to_string(), String::new());
     }
     let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let months = [

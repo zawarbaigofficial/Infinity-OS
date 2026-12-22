@@ -34,9 +34,11 @@ to be a core team member to open a pull request.
 5. Open a pull request against `main` and fill in the pull request template.
    Say what you tested and what you did not test. Screenshots or a short
    description of the hardware help a lot for UI and driver changes.
-6. A maintainer reviews the pull request. CI builds the ISO and runs the QEMU
-   boot test for the branch after a maintainer labels or syncs it; the
-   `release` job only runs on `main`.
+6. A maintainer reviews the pull request. The **Checks** workflow runs the
+   Rust compile check, shell syntax checks and the labwc XML check on pull
+   requests that touch code. The full live-ISO build, QEMU boot test and
+   `release` job run on pushes to `main` (or manual dispatch), not on pull
+   requests, so a green Checks run is not proof the ISO boots.
 
 Small typo and documentation fixes can go straight to a pull request without
 an issue. For larger features, open an issue first so the design can be
@@ -79,10 +81,24 @@ Do not run `npx convex` or similar services; this project has no web backend.
 ## Development setup
 
 - Rust stable (`cargo`), GTK 3 and XCB development packages for egui/winit.
+  On Ubuntu 24.04 or newer, the package list in the
+  [README build section](README.md#build-the-iso-yourself-ubuntu-2404-or-newer)
+  covers both the Rust workspace and the ISO build; for Rust-only work the
+  `libgtk-3-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev` and
+  `libxcb*-dev` packages from that list are the important ones.
+- Iterate on the desktop without building an ISO: `cargo check --workspace
+  --manifest-path rust-os/Cargo.toml` for a compile check, or run a single
+  binary from `rust-os/target/debug/` (for example `infinity-settings`) on
+  your own Wayland desktop. The full ISO and QEMU boot test are CI's job.
 - `rust-os/scripts/fetch-upstream-apps.sh` fetches Brave, Infinity Notepad,
   Infinity Task Manager and Infinity File Manager; the image still boots
   without them and shows a clear message when they are missing.
 - `AGENTS.md` lists the layout, build checks and hard-won rules in detail.
+
+## Security reports
+
+Do not open a public issue for a security problem. See
+[`SECURITY.md`](SECURITY.md) for how to report it privately.
 
 ## Licence
 

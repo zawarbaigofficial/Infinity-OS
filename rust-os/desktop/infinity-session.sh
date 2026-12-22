@@ -43,12 +43,20 @@ log() {
   echo "infinity-session: $*" >> /dev/ttyS0 2>/dev/null || true
 }
 
-# The terminal prompt shows user@Infinitylinux.
-echo Infinitylinux > /proc/sys/kernel/hostname 2>/dev/null || true
+# Apply the configured hostname (installer choice, default Infinitylinux on
+# the live image) instead of overwriting it on every boot.
+HOSTNAME_VAL="$(head -n1 /etc/hostname 2>/dev/null | tr -d ' \n\r')"
+case "$HOSTNAME_VAL" in
+  ''|*[!A-Za-z0-9-]*|-*|*-) HOSTNAME_VAL=Infinitylinux ;;
+esac
+printf '%s\n' "$HOSTNAME_VAL" > /proc/sys/kernel/hostname 2>/dev/null || true
 
 # Copy the desktop shell log to the serial port for CI and debugging. This
-# runs as root before the compositor drops to the desktop user.
-( touch /tmp/infinity-desktop.log 2>/dev/null; chmod 0666 /tmp/infinity-desktop.log 2>/dev/null; tail -n +1 -F /tmp/infinity-desktop.log 2>/dev/null | while IFS= read -r line; do echo "$line" >> /dev/ttyS0 2>/dev/null || true; done ) &
+# runs as root before the compositor drops to the desktop user. Remove any
+# pre-planted symlink first: following one with touch/chmod as root would
+# let a local user redirect the log (and its 0666 mode) onto another file.
+rm -f /tmp/infinity-desktop.log 2>/dev/null || true
+( umask 000; : >> /tmp/infinity-desktop.log 2>/dev/null; tail -n +1 -F /tmp/infinity-desktop.log 2>/dev/null | while IFS= read -r line; do echo "$line" >> /dev/ttyS0 2>/dev/null || true; done ) &
 
 # Desktop user: installer choice, then 'live' (live image), then the first
 # regular user account (uid 1000..59999), then root as a last resort.
@@ -64,15 +72,27 @@ if [ -z "$DESKTOP_USER" ] || ! id "$DESKTOP_USER" >/dev/null 2>&1; then
     DESKTOP_USER="$(awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /nologin|false/ {print $1; exit}' /etc/passwd 2>/dev/null)"
   fi
 fi
-[ -n "$DESKTOP_USER" ] || DESKTOP_USER=root
 DESKTOP_HOME="$(awk -F: -v u="$DESKTOP_USER" '$1 == u {print $6; exit}' /etc/passwd 2>/dev/null)"
-[ -n "$DESKTOP_HOME" ] || DESKTOP_HOME=/home/live
+DESKTOP_SHELL="$(awk -F: -v u="$DESKTOP_USER" '$1 == u {print $7; exit}' /etc/passwd 2>/dev/null)"
 DESKTOP_UID="$(id -u "$DESKTOP_USER" 2>/dev/null || echo 0)"
 DESKTOP_GID="$(id -g "$DESKTOP_USER" 2>/dev/null || echo 0)"
+# Fail closed: never run the desktop (browser included) as root or as a
+# system account because a config file named one or user setup failed.
+case "$DESKTOP_HOME" in /home/*) ;; *) DESKTOP_UID=0 ;; esac
+case "$DESKTOP_SHELL" in */nologin|*/false|'') DESKTOP_UID=0 ;; esac
+if [ -z "$DESKTOP_USER" ] || [ "$DESKTOP_UID" -lt 1000 ] || [ "$DESKTOP_UID" -ge 60000 ]; then
+  log "error: no valid desktop user (user='${DESKTOP_USER}' uid=${DESKTOP_UID}); refusing to run the desktop as root"
+  echo "Infinity OS could not find a valid desktop user account." > /dev/tty0 2>/dev/null || true
+  echo "Dropping to a rescue shell on this console." > /dev/tty0 2>/dev/null || true
+  exec /bin/sh </dev/tty0 >/dev/tty0 2>&1
+fi
 
-export HOME="$DESKTOP_HOME"
-export USER="$DESKTOP_USER"
-export LOGNAME="$DESKTOP_USER"
+# Root daemons must not read config from the desktop user's home (for
+# example a planted ~/.curlrc would apply to root time-sync). The desktop
+# user environment is applied only to compositor children below.
+export HOME=/root
+export USER=root
+export LOGNAME=root
 export XDG_RUNTIME_DIR="/run/user/${DESKTOP_UID}"
 # Wine / Windows apps
 export WINEPREFIX="$DESKTOP_HOME/.wine"
@@ -143,7 +163,14 @@ prepare_labwc_config() {
   [ "$X_NETWORK" -lt 0 ] && X_NETWORK=0
   [ "$X_TOAST" -lt 0 ] && X_TOAST=0
   labwc_dir="${DESKTOP_HOME}/.config/labwc"
+  # Root writes this file into the user's home: refuse symlinked paths so a
+  # planted link cannot redirect the write onto a system file.
+  if [ -L "${DESKTOP_HOME}/.config" ] || [ -L "$labwc_dir" ]; then
+    log "warning: labwc config path is a symlink; not writing rc.xml"
+    return 0
+  fi
   mkdir -p "$labwc_dir"
+  rm -f "${labwc_dir}/rc.xml.tmp"
   sed -e "s/@SCREEN_W@/${SCREEN_W}/g" -e "s/@SCREEN_H@/${SCREEN_H}/g" \
     -e "s/@TASKBAR_H@/${TASKBAR_H}/g" -e "s/@Y_TASKBAR@/${Y_TASKBAR}/g" \
     -e "s/@X_START@/${X_START}/g" -e "s/@Y_START@/${Y_START}/g" \
@@ -170,12 +197,15 @@ if [ "$DESKTOP_UID" != 0 ] && command -v setpriv >/dev/null 2>&1; then
   RUN_AS_USER=1
   log "running the desktop as ${DESKTOP_USER} (setpriv)"
 elif [ "$DESKTOP_UID" != 0 ]; then
-  log "warning: setpriv is missing; desktop stays as root"
+  log "error: setpriv is missing; refusing to run the desktop as root"
+  echo "Infinity OS cannot drop privileges to the desktop user (setpriv missing)." > /dev/tty0 2>/dev/null || true
+  exec /bin/sh </dev/tty0 >/dev/tty0 2>&1
 fi
 
 start_compositor_cmd() {
   if [ "$RUN_AS_USER" = 1 ]; then
-    setpriv --reuid="$DESKTOP_UID" --regid="$DESKTOP_GID" --init-groups "$@"
+    HOME="$DESKTOP_HOME" USER="$DESKTOP_USER" LOGNAME="$DESKTOP_USER" \
+      setpriv --reuid="$DESKTOP_UID" --regid="$DESKTOP_GID" --init-groups "$@"
   else
     "$@"
   fi

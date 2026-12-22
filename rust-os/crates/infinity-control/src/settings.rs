@@ -23,12 +23,42 @@ extern "C" {
 }
 
 /// Name of the user that owns this desktop session (live or installed).
+/// Resolved from the real uid via /etc/passwd, never from the USER/LOGNAME
+/// environment: apply_password feeds this name to a privileged chpasswd, so a
+/// spoofed environment must not be able to aim it at root or another account.
 fn current_user() -> String {
-    std::env::var("USER")
-        .or_else(|_| std::env::var("LOGNAME"))
-        .ok()
-        .filter(|u| !u.is_empty())
-        .unwrap_or_else(|| "live".to_string())
+    let uid = unsafe { libc::getuid() };
+    if let Ok(passwd) = fs::read_to_string("/etc/passwd") {
+        for line in passwd.lines() {
+            let mut fields = line.split(':');
+            if let (Some(name), Some(_), Some(id)) = (fields.next(), fields.next(), fields.next()) {
+                if id.parse::<u32>().ok() == Some(uid) && !name.is_empty() {
+                    return name.to_string();
+                }
+            }
+        }
+    }
+    "live".to_string()
+}
+
+/// Run a power action through the setuid helper (the desktop user cannot
+/// call reboot(2) directly). Returns true when the helper accepted it.
+fn run_power(mode: &str) -> bool {
+    let direct = Command::new("/usr/bin/infinity-power")
+        .arg(mode)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if direct.map(|st| st.success()).unwrap_or(false) {
+        return true;
+    }
+    Command::new("/usr/bin/sudo")
+        .args(["-n", "/usr/bin/infinity-power", mode])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|st| st.success())
+        .unwrap_or(false)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -256,8 +286,9 @@ impl SettingsApp {
             language: config_value(&config, "language", "en_US.UTF-8"),
             layout: config_value(&config, "keyboard_layout", "us"),
             cursor_size: config_value(&config, "cursor_size", "24")
-                .parse()
-                .unwrap_or(24),
+                .parse::<u32>()
+                .unwrap_or(24)
+                .clamp(16, 64),
             ui_scale: config_value(&config, "ui_scale", "100")
                 .parse::<u32>()
                 .unwrap_or(100)
@@ -423,11 +454,30 @@ impl SettingsApp {
         let cursor_theme = self.cursor_theme.clone();
         let scheme = if light { "default" } else { "prefer-dark" };
         let size = self.cursor_size.to_string();
-        let _ = Command::new("sh")
-            .arg("-c")
-            .arg(format!(
-                "if command -v gsettings >/dev/null 2>&1; then                  gsettings set org.gnome.desktop.interface gtk-theme '{gtk_theme}' 2>/dev/null;                  gsettings set org.gnome.desktop.interface icon-theme '{icon_theme}' 2>/dev/null;                  gsettings set org.gnome.desktop.interface cursor-theme '{cursor_theme}' 2>/dev/null;                  gsettings set org.gnome.desktop.interface cursor-size {size} 2>/dev/null;                  gsettings set org.gnome.desktop.interface color-scheme '{scheme}' 2>/dev/null;                  fi"
-            ))
+        // Run gsettings with argv, never through a shell: theme names come
+        // from settings.conf, so interpolating them into `sh -c` would let a
+        // crafted config file execute commands when Apply is clicked.
+        for (key, value) in [
+            ("gtk-theme", gtk_theme.as_str()),
+            ("icon-theme", icon_theme.as_str()),
+            ("cursor-theme", cursor_theme.as_str()),
+            ("color-scheme", scheme),
+        ] {
+            let _ = Command::new("gsettings")
+                .args(["set", "org.gnome.desktop.interface", key, value])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let _ = Command::new("gsettings")
+            .args([
+                "set",
+                "org.gnome.desktop.interface",
+                "cursor-size",
+                &size,
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .status();
         let _ = Command::new("labwc").arg("--reconfigure").status();
         self.save_config();
@@ -438,6 +488,13 @@ impl SettingsApp {
     }
 
     fn apply_timezone(&mut self) {
+        // The combo box only offers TIMEZONES, but the value can also come
+        // from settings.conf; never let it walk out of /usr/share/zoneinfo
+        // into a privileged symlink onto /etc/localtime.
+        if !TIMEZONES.contains(&self.timezone.as_str()) {
+            self.status = format!("Unknown timezone: {}", self.timezone);
+            return;
+        }
         let zone = format!("/usr/share/zoneinfo/{}", self.timezone);
         if !std::path::Path::new(&zone).is_file() {
             self.status = format!("Timezone file not found: {zone}");
@@ -446,7 +503,7 @@ impl SettingsApp {
         let _ = fs::remove_file("/etc/localtime");
         let mut linked = std::os::unix::fs::symlink(&zone, "/etc/localtime").is_ok();
         if !linked {
-            linked = Command::new("sudo")
+            linked = Command::new("/usr/bin/sudo")
                 .args(["-n", "ln", "-sf", zone.as_str(), "/etc/localtime"])
                 .status()
                 .map(|s| s.success())
@@ -456,7 +513,7 @@ impl SettingsApp {
             let _ = write_system_file("/etc/timezone", &format!("{}\n", self.timezone));
             if let Ok(tz) = std::ffi::CString::new(self.timezone.as_str()) {
                 unsafe {
-                    libc::setenv(b"TZ".as_ptr() as *const i8, tz.as_ptr(), 1);
+                    libc::setenv(b"TZ\0".as_ptr() as *const i8, tz.as_ptr(), 1);
                     tzset();
                 }
             }
@@ -512,20 +569,20 @@ impl SettingsApp {
         self.hostname = name.clone();
         let _ = write_system_file("/etc/hostname", &format!("{name}\n"));
         let _ = write_system_file("/proc/sys/kernel/hostname", &format!("{name}\n"));
-        let _ = Command::new("sudo").args(["-n", "hostname", name.as_str()]).status();
+        let _ = Command::new("/usr/bin/sudo").args(["-n", "hostname", name.as_str()]).status();
         let hosts = format!("127.0.0.1 localhost\n127.0.1.1 {name}\n::1 localhost ip6-localhost ip6-loopback\n");
         let _ = write_system_file("/etc/hosts", &hosts);
         self.status = format!("Computer name set to {name}");
     }
 
     fn apply_password(&mut self) {
-        if self.password.len() < 4 {
-            self.status = "Use at least 4 characters".to_string();
+        if self.password.len() < 8 {
+            self.status = "Use at least 8 characters".to_string();
             return;
         }
         let user = current_user();
         let input = format!("{user}:{}\n", self.password);
-        let ok = Command::new("sudo")
+        let ok = Command::new("/usr/bin/sudo")
             .args(["-n", "chpasswd"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -543,7 +600,8 @@ impl SettingsApp {
             self.password.clear();
             self.status = format!("Password for '{user}' changed");
         } else {
-            self.status = "Could not change password".to_string();
+            self.status =
+                "Could not change password here; run `passwd` in Infinity Terminal".to_string();
         }
     }
 
@@ -677,15 +735,15 @@ impl SettingsApp {
         card(ui, "Power", |ui| {
             ui.horizontal(|ui| {
                 if button(ui, "Restart") {
-                    unsafe {
-                        libc::sync();
-                        libc::reboot(libc::RB_AUTOBOOT);
+                    if !run_power("reboot") {
+                        self.status =
+                            "Could not restart (infinity-power helper unavailable)".to_string();
                     }
                 }
                 if button(ui, "Power off") {
-                    unsafe {
-                        libc::sync();
-                        libc::reboot(libc::RB_POWER_OFF);
+                    if !run_power("poweroff") {
+                        self.status =
+                            "Could not power off (infinity-power helper unavailable)".to_string();
                     }
                 }
                 if button(ui, "Task Manager") {
@@ -1084,12 +1142,18 @@ impl SettingsApp {
                         }
                     });
                 if primary_button(ui, "Apply", true) {
-                    let _ = write_system_file(
-                        "/etc/default/locale",
-                        &format!("LANG={}\n", self.language),
-                    );
-                    self.save_config();
-                    self.status = format!("Language set to {}", self.language);
+                    // language can come from settings.conf; only allowlisted
+                    // values may reach the root-owned locale file.
+                    if LANGUAGES.iter().any(|(code, _)| *code == self.language) {
+                        let _ = write_system_file(
+                            "/etc/default/locale",
+                            &format!("LANG={}\n", self.language),
+                        );
+                        self.save_config();
+                        self.status = format!("Language set to {}", self.language);
+                    } else {
+                        self.status = format!("Unknown language: {}", self.language);
+                    }
                 }
             });
         });
@@ -1216,12 +1280,12 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 if primary_button(ui, "Enable firewall", !self.busy && !self.firewall_on) {
                     self.start_job("Enabling firewall...", || {
-                        cmd_output("sudo", &["-n", "ufw", "--force", "enable"])
+                        cmd_output("/usr/bin/sudo", &["-n", "ufw", "--force", "enable"])
                     });
                 }
                 if button(ui, "Disable") {
                     self.start_job("Disabling firewall...", || {
-                        cmd_output("sudo", &["-n", "ufw", "disable"])
+                        cmd_output("/usr/bin/sudo", &["-n", "ufw", "disable"])
                     });
                 }
                 if button(ui, "Refresh") {

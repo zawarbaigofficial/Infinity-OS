@@ -21,6 +21,24 @@ APPS_DIR="${APPS_DIR:-${ROOT_DIR}/build/apps}"
 
 log() { printf '[apps] %s\n' "$*"; }
 
+# Verify a downloaded file against an expected SHA-256 hex digest when the
+# source publishes one (GitHub asset digest / Brave package index). A
+# mismatch means the download is corrupt or tampered with: refuse it.
+verify_sha256() {
+  local file="$1" expected="$2" name="$3"
+  expected="${expected#sha256:}"
+  if [ -z "${expected}" ]; then
+    log "warning: no SHA-256 published for ${name}; cannot verify download"
+    return 0
+  fi
+  if printf '%s  %s\n' "${expected}" "${file}" | sha256sum -c - >/dev/null 2>&1; then
+    log "SHA-256 verified for ${name}"
+    return 0
+  fi
+  log "SHA-256 mismatch for ${name}; refusing the download"
+  return 1
+}
+
 fetch_infinity_task_manager() {
   local dest="${APPS_DIR}/infinity-task-manager"
   local repo="https://github.com/zawarbaigofficial/Infinity-Task-Manager"
@@ -29,8 +47,8 @@ fetch_infinity_task_manager() {
     return 0
   fi
 
-  local release tag url
-  release="$(curl -fsSL --retry 3 --retry-delay 2 \
+  local release tag url digest
+  release="$(curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 \
     "https://api.github.com/repos/zawarbaigofficial/Infinity-Task-Manager/releases/latest" || true)"
   tag="$(printf '%s\n' "${release}" |
     python3 -c 'import json,sys
@@ -44,16 +62,31 @@ try:
     if n.lower().endswith(".appimage") and "x86_64" in n.lower():
       print(a.get("browser_download_url","")); break
 except Exception: pass' || true)"
-  if [ -z "${url}" ]; then
-    log "no x86_64 AppImage in the Infinity Task Manager releases; skipping"
-    return 0
-  fi
+  digest="$(printf '%s\n' "${release}" |
+    python3 -c 'import json,sys
+try:
+  for a in json.load(sys.stdin).get("assets", []):
+    n=a.get("name","")
+    if n.lower().endswith(".appimage") and "x86_64" in n.lower():
+      print(a.get("digest","") or ""); break
+except Exception: pass' || true)"
+  case "${url}" in
+    https://github.com/zawarbaigofficial/Infinity-Task-Manager/releases/download/*) ;;
+    *)
+      log "no trusted x86_64 AppImage URL in the Infinity Task Manager releases; skipping"
+      return 0
+      ;;
+  esac
 
   mkdir -p "${APPS_DIR}"
   local appimage="${APPS_DIR}/infinity-task-manager.AppImage" work="${APPS_DIR}/itm-extract"
   log "downloading Infinity Task Manager ${tag} (${url})"
-  if ! curl -fL --retry 3 --retry-delay 2 -o "${appimage}" "${url}"; then
+  if ! curl --proto "=https" --proto-redir "=https" -fL --retry 3 --retry-delay 2 -o "${appimage}" "${url}"; then
     log "download failed; skipping Infinity Task Manager"
+    return 0
+  fi
+  if ! verify_sha256 "${appimage}" "${digest:-}" "Infinity Task Manager"; then
+    rm -f "${appimage}"
     return 0
   fi
   chmod +x "${appimage}"
@@ -126,24 +159,38 @@ fetch_brave() {
   local packages="${APPS_DIR}/brave-Packages"
   mkdir -p "${APPS_DIR}"
   log "looking up the Brave Browser Debian package"
-  if ! curl -fsSL --retry 3 --retry-delay 2 -o "${packages}" \
+  if ! curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 -o "${packages}" \
       "${base}/dists/stable/main/binary-amd64/Packages"; then
     log "cannot read the Brave package index; skipping Brave Browser"
     return 0
   fi
-  local filename
+  local filename sha256
   filename="$(awk '/^Package: brave-browser$/{p=1} p&&/^Filename:/{print $2; exit}' "${packages}")"
+  sha256="$(awk '/^Package: brave-browser$/{p=1} p&&/^SHA256:/{print $2; exit}' "${packages}")"
   rm -f "${packages}"
-  if [ -z "${filename}" ]; then
-    log "no brave-browser package in the Brave index; skipping Brave Browser"
-    return 0
-  fi
+  case "${filename}" in
+    pool/*.deb) ;;
+    *)
+      log "unexpected brave-browser filename in the Brave index; skipping Brave Browser"
+      return 0
+      ;;
+  esac
+  case "${filename}" in
+    *..*)
+      log "unsafe brave-browser filename in the Brave index; skipping Brave Browser"
+      return 0
+      ;;
+  esac
 
   local deb="${APPS_DIR}/brave-browser.deb"
   local work="${APPS_DIR}/brave-extract"
   log "downloading ${base}/${filename}"
-  if ! curl -fL --retry 3 --retry-delay 2 -o "${deb}" "${base}/${filename}"; then
+  if ! curl --proto "=https" --proto-redir "=https" -fL --retry 3 --retry-delay 2 -o "${deb}" "${base}/${filename}"; then
     log "Brave download failed; skipping Brave Browser"
+    return 0
+  fi
+  if ! verify_sha256 "${deb}" "${sha256:-}" "Brave Browser"; then
+    rm -f "${deb}"
     return 0
   fi
 
@@ -181,8 +228,8 @@ fetch_infinity_notepad() {
     return 0
   fi
 
-  local release tag url
-  release="$(curl -fsSL --retry 3 --retry-delay 2 \
+  local release tag url digest
+  release="$(curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 \
     "https://api.github.com/repos/zawarbaigofficial/InfinityNotepad/releases/latest" || true)"
   tag="$(printf '%s\n' "${release}" |
     python3 -c 'import json,sys
@@ -196,21 +243,36 @@ try:
     if n.endswith(".tar.gz") and ("x64" in n or "amd64" in n):
       print(a.get("browser_download_url","")); break
 except Exception: pass' || true)"
-  if [ -z "${url}" ]; then
-    log "no x86_64 archive in the InfinityNotepad releases; skipping"
-    return 0
-  fi
+  digest="$(printf '%s\n' "${release}" |
+    python3 -c 'import json,sys
+try:
+  for a in json.load(sys.stdin).get("assets", []):
+    n=a.get("name","").lower()
+    if n.endswith(".tar.gz") and ("x64" in n or "amd64" in n):
+      print(a.get("digest","") or ""); break
+except Exception: pass' || true)"
+  case "${url}" in
+    https://github.com/zawarbaigofficial/InfinityNotepad/releases/download/*) ;;
+    *)
+      log "no trusted x86_64 archive URL in the InfinityNotepad releases; skipping"
+      return 0
+      ;;
+  esac
 
   mkdir -p "${APPS_DIR}"
   local tarball="${APPS_DIR}/infinity-notepad.tar.gz" work="${APPS_DIR}/infinity-notepad-extract"
   log "downloading Infinity Notepad ${tag}"
-  if ! curl -fL --retry 3 --retry-delay 2 -o "${tarball}" "${url}"; then
+  if ! curl --proto "=https" --proto-redir "=https" -fL --retry 3 --retry-delay 2 -o "${tarball}" "${url}"; then
     log "download failed; skipping Infinity Notepad"
+    return 0
+  fi
+  if ! verify_sha256 "${tarball}" "${digest:-}" "Infinity Notepad"; then
+    rm -f "${tarball}"
     return 0
   fi
   rm -rf "${work}" "${dest}"
   mkdir -p "${work}"
-  if ! tar -xzf "${tarball}" -C "${work}"; then
+  if ! tar --no-same-owner -xzf "${tarball}" -C "${work}"; then
     log "cannot extract Infinity Notepad archive; skipping"
     rm -rf "${work}" "${tarball}"
     return 0

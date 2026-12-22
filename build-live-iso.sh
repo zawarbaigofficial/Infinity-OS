@@ -16,7 +16,7 @@
 # Environment:
 #   ISO_NAME        output file name
 #   DISTRO_SUITE    Ubuntu suite for debootstrap (default: resolute, Ubuntu 26.04 LTS)
-#   MIRROR          apt mirror (default: http://archive.ubuntu.com/ubuntu)
+#   MIRROR          apt mirror (default: https://archive.ubuntu.com/ubuntu)
 #   MAINLINE_KERNEL pinned Ubuntu mainline kernel version such as "7.3.9",
 #                   or "none" to copy the build host kernel (default: 7.3.9)
 #   KERNEL_BASE_URL mainline kernel mirror (default: kernel.ubuntu.com/mainline)
@@ -35,7 +35,7 @@ ISO_ROOT="${BUILD_DIR}/iso_root"
 LIMINE_DIR="${BUILD_DIR}/limine"
 APPS_DIR="${APPS_DIR:-${BUILD_DIR}/apps}"
 DISTRO_SUITE="${DISTRO_SUITE:-resolute}"
-MIRROR="${MIRROR:-http://archive.ubuntu.com/ubuntu}"
+MIRROR="${MIRROR:-https://archive.ubuntu.com/ubuntu}"
 ISO_NAME="${ISO_NAME:-infinity-os-1.0.0-beta-x86_64-live.iso}"
 MAINLINE_KERNEL="${MAINLINE_KERNEL:-7.3.9}"
 KERNEL_BASE_URL="${KERNEL_BASE_URL:-https://kernel.ubuntu.com/mainline}"
@@ -52,6 +52,18 @@ report_failure() {
   exit "${code}"
 }
 trap report_failure ERR
+
+# Validate environment values that end up in paths and generated config.
+case "${ISO_NAME}" in
+  */*|*..*|'') die "ISO_NAME must be a plain file name (got '${ISO_NAME}')" ;;
+esac
+printf '%s' "${DISTRO_SUITE}" | grep -qE '^[a-z][a-z0-9-]*$' ||
+  die "DISTRO_SUITE must be a suite name such as resolute (got '${DISTRO_SUITE}')"
+case "${BUILD_DIR}" in
+  /|/usr|/etc|/home|"${HOME:-/nonexistent}")
+    die "BUILD_DIR '${BUILD_DIR}' is too broad; refusing to build there"
+    ;;
+esac
 
 check_deps() {
   local missing=() bins=(mksquashfs xorriso cpio gzip git make gcc debootstrap \
@@ -89,12 +101,30 @@ unmount_rootfs() {
   done
 }
 
+# Always drop the bind mounts, even on failure: a stale bind of the host
+# /dev or /sys under the rootfs would make the next run's rm -rf traverse
+# into the host, or pack host content into the squashfs.
+cleanup_mounts() {
+  unmount_rootfs
+}
+trap cleanup_mounts EXIT
+
+assert_no_rootfs_mounts() {
+  local fs
+  for fs in proc sys dev dev/pts; do
+    if mountpoint -q "${ROOTFS}/${fs}" 2>/dev/null; then
+      die "${ROOTFS}/${fs} is still a mountpoint; refusing to delete or pack the rootfs"
+    fi
+  done
+}
+
 bootstrap_rootfs() {
   if [ "${SKIP_ROOTFS:-0}" = "1" ] && [ -x "${ROOTFS}/bin/sh" ]; then
     log "reusing existing rootfs"
     return
   fi
   log "debootstrap ${DISTRO_SUITE} (minbase only)"
+  assert_no_rootfs_mounts
   rm -rf "${ROOTFS}"
   mkdir -p "${ROOTFS}"
   debootstrap --arch=amd64 --variant=minbase --components=main,restricted,universe,multiverse \
@@ -116,12 +146,12 @@ bootstrap_rootfs() {
 # `sudo apt upgrade`, `sudo apt install ...` and GNOME Software all work.
 write_apt_sources() {
   local suite="${DISTRO_SUITE}"
-  local security="http://security.ubuntu.com/ubuntu/"
+  local security="https://security.ubuntu.com/ubuntu/"
   mkdir -p "${ROOTFS}/etc/apt/sources.list.d"
   rm -f "${ROOTFS}/etc/apt/sources.list"
   cat > "${ROOTFS}/etc/apt/sources.list.d/ubuntu.sources" <<EOF
 Types: deb
-URIs: http://archive.ubuntu.com/ubuntu/
+URIs: https://archive.ubuntu.com/ubuntu/
 Suites: ${suite} ${suite}-updates ${suite}-backports
 Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
@@ -396,12 +426,12 @@ install_mainline_kernel() {
   }
 
   base="${KERNEL_BASE_URL}/${dir}/amd64"
-  listing="$(curl -fsSL "${base}/" 2>/dev/null || true)"
+  listing="$(curl --proto "=https" --proto-redir "=https" -fsSL "${base}/" 2>/dev/null || true)"
   case "${listing}" in
     *linux-image*) ;;
     *)
       base="${KERNEL_BASE_URL}/${dir}"
-      listing="$(curl -fsSL "${base}/" 2>/dev/null || true)"
+      listing="$(curl --proto "=https" --proto-redir "=https" -fsSL "${base}/" 2>/dev/null || true)"
       ;;
   esac
 
@@ -419,10 +449,33 @@ install_mainline_kernel() {
   log "downloading the Ubuntu mainline kernel ${dir}"
   for name in "${image_deb}" "${modules_deb}"; do
     if [ ! -f "${debs}/${name}" ]; then
-      curl -fL --retry 3 --retry-delay 2 -o "${debs}/${name}" \
+      curl --proto "=https" --proto-redir "=https" -fL --retry 3 --retry-delay 2 -o "${debs}/${name}" \
         "${base}/${name}" || { warn "download failed: ${name}"; return 1; }
     fi
   done
+
+  # Verify the kernel .debs against the CHECKSUMS file published next to
+  # them when it is available; a mismatch means a corrupt or tampered
+  # download and must not end up in the ISO.
+  local checksums
+  checksums="$(curl --proto "=https" --proto-redir "=https" -fsSL "${base}/CHECKSUMS" 2>/dev/null || true)"
+  if [ -n "${checksums}" ]; then
+    for name in "${image_deb}" "${modules_deb}"; do
+      local want
+      want="$(printf '%s\n' "${checksums}" | awk -v n="${name}" '$2 == n || $2 == "*" n {print $1; exit}')"
+      if [ -n "${want}" ]; then
+        if ! printf '%s  %s\n' "${want}" "${debs}/${name}" | sha256sum -c - >/dev/null 2>&1; then
+          warn "SHA-256 mismatch for ${name}; refusing the mainline kernel"
+          return 1
+        fi
+        log "SHA-256 verified for ${name}"
+      else
+        warn "no CHECKSUMS entry for ${name}"
+      fi
+    done
+  else
+    warn "no CHECKSUMS file next to the mainline kernel; cannot verify downloads"
+  fi
 
   for name in "${image_deb}" "${modules_deb}"; do
     dpkg-deb -x "${debs}/${name}" "${ROOTFS}" || {
@@ -594,9 +647,13 @@ install_kernel() {
 
   if install_mainline_kernel; then
     log "kernel source: Ubuntu mainline (${MAINLINE_KERNEL#v})"
-  else
+  elif [ "${MAINLINE_KERNEL}" = "none" ]; then
     log "kernel source: build host ($(uname -r))"
     install_host_kernel
+  else
+    # Fail closed: silently shipping the build host's kernel would break
+    # the pinned-kernel promise and can publish an untested ISO as success.
+    die "pinned mainline kernel ${MAINLINE_KERNEL} could not be installed; set MAINLINE_KERNEL=none to use the host kernel explicitly"
   fi
   install_firmware
 }
@@ -967,7 +1024,7 @@ last="$(cat "$STATE/last-check" 2>/dev/null || echo 0)"
 mkdir "$STATE/lock" 2>/dev/null || exit 0
 trap 'rmdir "$STATE/lock" 2>/dev/null' EXIT
 printf '%s\n' "$now" > "$STATE/last-check" 2>/dev/null || true
-json="$(curl -fsSL --max-time 20 "$API" 2>/dev/null)" || exit 0
+json="$(curl --proto "=https" --proto-redir "=https" -fsSL --max-time 20 "$API" 2>/dev/null)" || exit 0
 [ -n "$json" ] || exit 0
 tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 url="$(printf '%s\n' "$json" | grep -o '"browser_download_url"[^,]*[xX]64\.tar\.gz"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
@@ -975,7 +1032,7 @@ url="$(printf '%s\n' "$json" | grep -o '"browser_download_url"[^,]*[xX]64\.tar\.
 current="$(cat "$DIR/version" 2>/dev/null || echo '')"
 [ "$tag" = "$current" ] && exit 0
 tmp="$(mktemp -d /tmp/inp-update.XXXXXX)" || exit 0
-if ! curl -fL --max-time 180 -o "$tmp/app.tar.gz" "$url" 2>/dev/null; then
+if ! curl --proto "=https" --proto-redir "=https" -fL --max-time 180 -o "$tmp/app.tar.gz" "$url" 2>/dev/null; then
   rm -rf "$tmp"; exit 0
 fi
 if ! tar -xzf "$tmp/app.tar.gz" -C "$tmp" >/dev/null 2>&1; then
@@ -1118,7 +1175,7 @@ last="$(cat "$STATE/last-check" 2>/dev/null || echo 0)"
 mkdir "$STATE/lock" 2>/dev/null || exit 0
 trap 'rmdir "$STATE/lock" 2>/dev/null' EXIT
 printf '%s\n' "$now" > "$STATE/last-check" 2>/dev/null || true
-json="$(curl -fsSL --max-time 20 "$API" 2>/dev/null)" || exit 0
+json="$(curl --proto "=https" --proto-redir "=https" -fsSL --max-time 20 "$API" 2>/dev/null)" || exit 0
 [ -n "$json" ] || exit 0
 tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 url="$(printf '%s\n' "$json" | grep -o '"browser_download_url"[^,]*x86_64\.AppImage"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
@@ -1126,7 +1183,7 @@ url="$(printf '%s\n' "$json" | grep -o '"browser_download_url"[^,]*x86_64\.AppIm
 current="$(cat "$DIR/version" 2>/dev/null || echo '')"
 [ "$tag" = "$current" ] && exit 0
 tmp="$(mktemp -d /tmp/itm-update.XXXXXX)" || exit 0
-if ! curl -fL --max-time 240 -o "$tmp/app.AppImage" "$url" 2>/dev/null; then
+if ! curl --proto "=https" --proto-redir "=https" -fL --max-time 240 -o "$tmp/app.AppImage" "$url" 2>/dev/null; then
   rm -rf "$tmp"; exit 0
 fi
 chmod +x "$tmp/app.AppImage"
@@ -1252,6 +1309,7 @@ fetch_limine() {
 
 build_iso() {
   unmount_rootfs
+  assert_no_rootfs_mounts
   rm -rf "${ISO_ROOT}"
   mkdir -p "${ISO_ROOT}/boot/limine" "${ISO_ROOT}/EFI/BOOT" "${ISO_ROOT}/LiveOS"
 

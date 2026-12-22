@@ -32,8 +32,10 @@ actcheckbox=black,green
 emptytree=green,black
 '
 
-TARGET=/target
-LOG=/tmp/infinity-install.log
+TARGET=""
+LOG=""
+TERM="${TERM:-xterm-256color}"
+export TERM
 DEFAULT_HOST=Infinitylinux
 DEFAULT_USER=user
 
@@ -46,7 +48,16 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-: > "$LOG"
+# Private log and mountpoint, and a single-instance lock: predictable root
+# paths in /tmp could be pre-planted as symlinks by another local user.
+LOG="$(mktemp /tmp/infinity-install.XXXXXX.log)" || { echo "Cannot create installer log"; exit 1; }
+chmod 600 "$LOG"
+TARGET="$(mktemp -d /run/infinity-target.XXXXXX)" || { echo "Cannot create installer mountpoint"; exit 1; }
+exec 9>/run/infinity-install.lock
+if ! flock -n 9; then
+  echo "Another Infinity OS installer is already running."
+  exit 1
+fi
 log() { printf '[infinity-install] %s\n' "$*" >> "$LOG"; }
 
 if ! command -v whiptail >/dev/null 2>&1; then
@@ -98,12 +109,13 @@ cleanup() {
   done
   umount "$TARGET/boot/efi" 2>/dev/null
   umount "$TARGET" 2>/dev/null
+  rmdir "$TARGET" 2>/dev/null
 }
 trap cleanup EXIT
 
 # --- welcome ---------------------------------------------------------------
 
-if ! ask_yes "Welcome to the Infinity OS installer.\n\nThis installs Infinity OS on a real disk so it boots without the USB stick.\n\n- Partitions a disk (erase disk) or lets you use existing partitions\n- Copies the clean Infinity OS system\n- Sets language, keyboard, timezone and computer name\n- Creates your user account, password and sudo access\n- Installs GRUB for UEFI or BIOS boot\n\nALL DATA on the selected disk can be erased. Continue?" 18 76; then
+if ! ask_yes "Welcome to the Infinity OS installer.\n\nThis installs Infinity OS on a real disk so it boots without the USB stick.\n\n- Partitions a disk (erase disk) or lets you use existing partitions\n- Copies the clean Infinity OS system\n- Sets language, keyboard, timezone and computer name\n- Creates your user account, password and sudo access\n- Installs GRUB for UEFI or BIOS boot\n\nNote: the installed system boots straight to your desktop (no login screen yet) and the disk is not encrypted, so anyone with the machine can open your files. Your password protects sudo/admin actions.\n\nALL DATA on the selected disk can be erased. Continue?" 18 76; then
   exit 0
 fi
 
@@ -183,10 +195,18 @@ USER_VAL=""
 while :; do
   USER_VAL="$(input_box "User name" "Enter your user name (lowercase letters, digits, '-', '_').\nIt is used for sudo and the prompt user@${HOST_VAL}." "$DEFAULT_USER")"
   [ -n "$USER_VAL" ] || exit 0
-  if printf '%s' "$USER_VAL" | grep -qE '^[a-z][a-z0-9_-]{0,30}$'; then
-    break
+  if ! printf '%s' "$USER_VAL" | grep -qE '^[a-z][a-z0-9_-]{0,30}$'; then
+    msg "Invalid user name. Start with a lowercase letter; then lowercase letters, digits, '-' or '_' only." 11
+    continue
   fi
-  msg "Invalid user name. Start with a lowercase letter; then lowercase letters, digits, '-' or '_' only." 11
+  # Never reuse a system account name (root, daemon, live, ...): the account
+  # setup below renames the live account, so a collision would corrupt
+  # /etc/passwd and could hand the chosen password to a system account.
+  if [ "$USER_VAL" = "live" ] || getent passwd "$USER_VAL" >/dev/null 2>&1; then
+    msg "That user name is reserved or already exists on this system. Choose a different name." 11
+    continue
+  fi
+  break
 done
 log "user: $USER_VAL"
 
@@ -194,8 +214,8 @@ PASS_VAL=""
 while :; do
   PASS_VAL="$(pass_box "Password" "Enter the password for $USER_VAL:")"
   [ -n "$PASS_VAL" ] || exit 0
-  if [ "${#PASS_VAL}" -lt 4 ]; then
-    msg "Use at least 4 characters for the password." 10
+  if [ "${#PASS_VAL}" -lt 8 ]; then
+    msg "Use at least 8 characters for the password." 10
     continue
   fi
   PASS2="$(pass_box "Password" "Enter the password again:")"
@@ -209,11 +229,11 @@ log "password set for $USER_VAL"
 # --- disk selection --------------------------------------------------------
 
 disk_args=()
-while read -r name size type model; do
+while read -r name size type rota tran model; do
   [ "$type" = "disk" ] || continue
   case "$name" in loop*|ram*|sr*|zram*) continue ;; esac
-  disk_args+=("$name" "$size  $model")
-done < <(lsblk -dnbo NAME,SIZE,TYPE,MODEL 2>/dev/null)
+  disk_args+=("$name" "$size  ${tran:-disk}  $model")
+done < <(lsblk -dno NAME,SIZE,TYPE,ROTA,TRAN,MODEL 2>/dev/null)
 if [ "${#disk_args[@]}" -lt 2 ]; then
   die "No disks were found."
 fi
@@ -239,6 +259,11 @@ ROOT=""
 
 if [ "$MODE" = "auto" ]; then
   if ! ask_yes "WARNING: all data on $DISK will be erased.\n\nCreate the new partition table and format now?" 12 76; then
+    exit 0
+  fi
+  CONFIRM="$(input_box "Confirm erase" "Type the disk name exactly to erase it: $DISK_NAME" "")"
+  if [ "$CONFIRM" != "$DISK_NAME" ]; then
+    msg "Disk name did not match. Nothing was erased." 10
     exit 0
   fi
   bytes="$(blockdev --getsize64 "$DISK" 2>/dev/null || echo 0)"
@@ -307,8 +332,46 @@ else
   fi
   SWAP="$(input_box "Swap partition" "Enter the swap partition, or leave empty for no swap:" "")"
   [ -n "$SWAP" ] && [ ! -b "$SWAP" ] && die "Partition $SWAP not found."
-  if ask_yes "Format $ROOT as ext4? All data on it will be erased." 11 76; then
+  # The three roles must be different partitions on the selected disk;
+  # formatting the same device twice (or the live USB itself) would destroy
+  # the running system or the partition just created.
+  for part in "$ROOT" "$ESP" "$SWAP"; do
+    [ -n "$part" ] || continue
+    [ "$part" != "$DISK" ] || die "Choose a partition, not the whole disk $DISK."
+    parent="$(lsblk -lnpo PKNAME "$part" 2>/dev/null | head -n1)"
+    if [ -n "$parent" ]; then
+      [ "$parent" = "$DISK" ] || die "Partition $part is not on the selected disk $DISK."
+    else
+      case "$part" in
+        "$DISK"*) ;;
+        *) die "Partition $part is not on the selected disk $DISK." ;;
+      esac
+    fi
+  done
+  if [ -n "$ESP" ] && [ "$ESP" = "$ROOT" ]; then
+    die "The EFI and root partitions must be different."
+  fi
+  if [ -n "$SWAP" ] && { [ "$SWAP" = "$ROOT" ] || [ "$SWAP" = "$ESP" ]; }; then
+    die "The swap partition must be different from root and EFI."
+  fi
+  if [ "$UEFI" = 1 ] && [ -z "$ESP" ]; then
+    die "UEFI boot needs an EFI system partition. Go back and choose one, or use automatic partitioning."
+  fi
+  for part in "$ROOT" "$ESP" "$SWAP"; do
+    [ -n "$part" ] || continue
+    if lsblk -lnpo MOUNTPOINT "$part" 2>/dev/null | grep -q .; then
+      die "Partition $part is mounted. Unmount it first; the live system and its boot medium must not be install targets."
+    fi
+  done
+  root_bytes="$(blockdev --getsize64 "$ROOT" 2>/dev/null || echo 0)"
+  if [ "$root_bytes" -gt 0 ] && [ "$root_bytes" -lt 8589934592 ]; then
+    die "Root partition $ROOT is smaller than 8 GB. Choose a larger partition."
+  fi
+  if ask_yes "Format $ROOT as ext4? All data on it will be erased.\n\nEven if you choose No, installing replaces the system on $ROOT and deletes files that are not part of Infinity OS." 13 76; then
     mkfs.ext4 -F -q -L InfinityOS "$ROOT" >>"$LOG" 2>&1 || die "Could not format $ROOT."
+  else
+    root_fstype="$(blkid -s TYPE -o value "$ROOT" 2>/dev/null || true)"
+    [ "$root_fstype" = "ext4" ] || die "Root partition $ROOT is '${root_fstype:-unknown}', not ext4. Format it as ext4 or choose another partition."
   fi
   if [ -n "$ESP" ]; then
     if ask_yes "Format $ESP as FAT32 (EFI system partition)?" 11 76; then
@@ -325,8 +388,6 @@ fi
 
 # --- mount and copy --------------------------------------------------------
 
-umount "$TARGET" 2>/dev/null || true
-mkdir -p "$TARGET"
 mount "$ROOT" "$TARGET" || die "Could not mount $ROOT on $TARGET."
 if [ -n "$ESP" ]; then
   mkdir -p "$TARGET/boot/efi"
@@ -414,6 +475,7 @@ fi
 USER_UID="$(awk -F: -v u="$USER_VAL" '$1 == u {print $3; exit}' "$TARGET/etc/passwd")"
 USER_GID="$(awk -F: -v u="$USER_VAL" '$1 == u {print $4; exit}' "$TARGET/etc/passwd")"
 [ -n "$USER_UID" ] || die "Could not read the user id of $USER_VAL."
+[ "$USER_UID" -ge 1000 ] || die "User $USER_VAL resolved to system uid $USER_UID; refusing to continue."
 USER_HOME="$TARGET/home/$USER_VAL"
 mkdir -p "$USER_HOME/Desktop" "$USER_HOME/Documents" "$USER_HOME/Downloads" "$USER_HOME/Pictures"
 chown -R "$USER_UID:$USER_GID" "$USER_HOME" 2>/dev/null || true
@@ -423,9 +485,39 @@ unset PASS_VAL PASS2
 
 mkdir -p "$TARGET/etc/sudoers.d"
 rm -f "$TARGET/etc/sudoers.d/live"
-printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$USER_VAL" > "$TARGET/etc/sudoers.d/$USER_VAL"
+# The installed user is in the sudo group, so terminal sudo asks for the
+# password chosen above. Only the exact commands Infinity Settings runs
+# without a password prompt are passwordless; a blanket NOPASSWD: ALL would
+# make any process running as this user root and the password pointless.
+cat > "$TARGET/etc/sudoers.d/$USER_VAL" <<EOF
+$USER_VAL ALL=(root) NOPASSWD: /usr/bin/tee /etc/hostname, /usr/bin/tee /etc/hosts, /usr/bin/tee /etc/timezone, /usr/bin/tee /etc/default/locale, /usr/bin/tee /etc/default/keyboard, /usr/bin/tee /etc/infinity/privacy.conf, /usr/bin/tee /proc/sys/kernel/hostname
+$USER_VAL ALL=(root) NOPASSWD: /usr/bin/ln -sf /usr/share/zoneinfo/Etc/UTC /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Asia/Dhaka /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Asia/Karachi /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Asia/Dubai /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Asia/Singapore /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Asia/Tokyo /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Europe/London /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Europe/Berlin /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Europe/Paris /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/America/New_York /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/America/Chicago /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/America/Los_Angeles /etc/localtime, /usr/bin/ln -sf /usr/share/zoneinfo/Australia/Sydney /etc/localtime
+$USER_VAL ALL=(root) NOPASSWD: /usr/sbin/ufw --force enable, /usr/sbin/ufw disable
+$USER_VAL ALL=(root) NOPASSWD: /usr/bin/apt-get update, /usr/bin/apt-get -y upgrade
+$USER_VAL ALL=(root) NOPASSWD: /usr/bin/infinity-power poweroff, /usr/bin/infinity-power reboot
+EOF
 chmod 0440 "$TARGET/etc/sudoers.d/$USER_VAL"
 chown root:root "$TARGET/etc/sudoers.d/$USER_VAL" 2>/dev/null || true
+if command -v visudo >/dev/null 2>&1; then
+  visudo -cf "$TARGET/etc/sudoers.d/$USER_VAL" >>"$LOG" 2>&1 || die "The generated sudoers file is invalid; refusing to install it."
+fi
+
+# Every installed system gets its own machine-id. The live image carries a
+# build-time id; copying it would make every installation share one identity.
+if [ -r /proc/sys/kernel/random/uuid ]; then
+  tr -d '-' < /proc/sys/kernel/random/uuid > "$TARGET/etc/machine-id"
+  mkdir -p "$TARGET/var/lib/dbus"
+  cp "$TARGET/etc/machine-id" "$TARGET/var/lib/dbus/machine-id"
+  chmod 0444 "$TARGET/etc/machine-id" "$TARGET/var/lib/dbus/machine-id"
+fi
+
+# Live-only relaxations must not persist on the installed system: the
+# passwordless polkit rule and NetworkManager auth-polkit=false were for
+# the single-user live session with no polkit agent.
+rm -f "$TARGET/etc/polkit-1/rules.d/49-infinity-live.rules"
+if [ -f "$TARGET/etc/NetworkManager/NetworkManager.conf" ]; then
+  sed -i '/^auth-polkit=false$/d' "$TARGET/etc/NetworkManager/NetworkManager.conf"
+fi
 
 mkdir -p "$TARGET/etc/infinity"
 printf '%s\n' "$USER_VAL" > "$TARGET/etc/infinity/desktop-user"

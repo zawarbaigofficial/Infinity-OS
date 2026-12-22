@@ -55,11 +55,18 @@ restore_console() {
 # "Attempted to kill init!" when PID 1 exits, even with code 0.
 rescue_shell() {
   msg "dropping to an interactive rescue shell (/bin/sh)"
+  # The serial console gets a root shell only with infinity.debug=1 on the
+  # kernel command line; the local screen keeps the rescue shell so a failed
+  # live boot is still recoverable at the machine.
+  debug_shell=0
+  case " $(cat /proc/cmdline 2>/dev/null) " in
+    *" infinity.debug=1 "*) debug_shell=1 ;;
+  esac
   while :; do
     if [ -c /dev/tty0 ]; then
       sh -i </dev/tty0 >/dev/tty0 2>&1 || true
     fi
-    if [ -c /dev/ttyS0 ]; then
+    if [ "$debug_shell" = 1 ] && [ -c /dev/ttyS0 ]; then
       sh -i </dev/ttyS0 >/dev/ttyS0 2>&1 || true
     fi
     sleep 1
