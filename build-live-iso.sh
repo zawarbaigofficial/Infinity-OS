@@ -189,7 +189,9 @@ install_rootfs_packages() {
   chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
     apt-get install -y --no-install-recommends \
     sudo ufw grim xwayland network-manager wpasupplicant dbus wl-clipboard \
-    curl ca-certificates rfkill iw pciutils usbutils tzdata fonts-dejavu-core \
+    curl ca-certificates rfkill iw pciutils usbutils tzdata \
+    fonts-dejavu-core \
+    libpam0g libpam-runtime libpam-modules \
     whiptail rsync ||
     die "installing the Ubuntu runtime packages failed"
   # Software center and package backends. Install one by one so an optional
@@ -202,7 +204,7 @@ install_rootfs_packages() {
     polkitd locales gdisk parted dosfstools \
     fdisk efibootmgr initramfs-tools grub-common grub2-common \
     grub-efi-amd64-bin grub-pc-bin \
-    labwc cage seatd udisks2 ntfs-3g exfatprogs \
+    labwc cage seatd udisks2 ntfs-3g exfatprogs wlopm \
     pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils bluez; do
     if ! chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
         apt-get install -y --no-install-recommends "${pkg}" >/dev/null 2>&1; then
@@ -852,13 +854,12 @@ MIMEEOF
   # once the compositor is really up.
   cat > "${home}/.config/labwc/autostart" <<'EOF'
 # Native Rust desktop: the background (wallpaper, shortcuts) is an
-# always-on-bottom window; the taskbar and its popups are always-on-top
-# windows. One instance each: a compositor restart must not stack two.
+# always-on-bottom window. The taskbar (`infinity-panel`) is started and
+# supervised by `/usr/bin/infinity-session` (panel watchdog) once the
+# compositor Wayland socket exists. One instance each: a compositor restart
+# must not stack two.
 if ! pgrep -x infinity-desktop >/dev/null 2>&1; then
-  infinity-desktop >/tmp/infinity-desktop.log 2>&1 < /dev/null &
-fi
-if ! pgrep -x infinity-panel >/dev/null 2>&1; then
-  infinity-panel >/tmp/infinity-panel.log 2>&1 < /dev/null &
+  infinity-desktop >>/tmp/infinity-desktop.log 2>&1 < /dev/null &
 fi
 EOF
   chmod 0755 "${home}/.config/labwc/autostart"
@@ -964,12 +965,34 @@ install_apps() {
   # Always-on-top taskbar and popup windows (Start menu, quick settings,
   # network panel, window menu, toast, This PC disk list).
   install_binary "${bin}/infinity-panel" "/usr/bin/infinity-panel"
+  # D-Bus notification daemon (org.freedesktop.Notifications) that forwards
+  # notifications to the panel toast and quick settings history.
+  install_binary "${bin}/infinity-notify" "/usr/bin/infinity-notify"
+  # Wayland session lock screen (ext-session-lock-v1 + PAM via libpam0g).
+  install_binary "${bin}/infinity-lock" "/usr/bin/infinity-lock"
   # Real compositor-managed terminal window (snap, maximize, Alt+Tab).
   install_binary "${bin}/infinity-terminal" "/usr/bin/infinity-terminal"
   install_binary "${bin}/infinity-settings" "/usr/bin/infinity-settings"
+  # Power and idle daemon: battery warnings, lid policy, idle timers.
+  install_binary "${bin}/infinity-powerd" "/usr/bin/infinity-powerd"
+  # PolicyKit authentication agent: Infinity auth dialog for polkitd.
+  install_binary "${bin}/infinity-polkit-agent" "/usr/bin/infinity-polkit-agent"
+  # polkitd 127+ can use a systemd socket for its PAM helper; this session has
+  # no systemd, so the helper must be setuid root for the agent to authenticate
+  # users. The path differs between polkitd builds; fix every one present.
+  for helper in /usr/lib/polkit-1/polkit-agent-helper-1 \
+                /usr/lib/policykit-1/polkit-agent-helper-1 \
+                /usr/libexec/polkit-agent-helper-1; do
+    if [ -f "${ROOTFS}${helper}" ]; then
+      chroot "${ROOTFS}" chown root:root "$helper" 2>/dev/null || true
+      chmod 4755 "${ROOTFS}${helper}"
+    fi
+  done
   # Setuid power helper: the desktop user has no systemd/logind to power off.
   install_binary "${bin}/infinity-power" "/usr/bin/infinity-power"
-  chmod 4755 "${ROOTFS}/usr/bin/infinity-power" 2>/dev/null || true
+  # Only the sudo group may run it. chown clears setuid, so chmod comes last.
+  chroot "${ROOTFS}" chown root:sudo /usr/bin/infinity-power
+  chmod 4750 "${ROOTFS}/usr/bin/infinity-power"
 
   # The shell loads the original system icons at runtime (Brave, GNOME
   # Software, Infinity File Manager, Infinity Task Manager). The PNG files
@@ -1136,11 +1159,15 @@ EOF
         copy_lib_tree "${blib}"
       fi
     done < <(ldd "${brave}/opt/brave.com/brave/brave" 2>/dev/null | awk '/=> \//{print $3} /^\t\//{print $1}')
+    # Chromium's setuid sandbox helper keeps web content isolated.
+    [ -f "${ROOTFS}/opt/brave.com/brave/chrome-sandbox" ] ||
+      die "Brave chrome-sandbox helper is missing; refusing to ship an unsandboxed browser"
+    chown -R root:root "${ROOTFS}/opt/brave.com"
+    chmod 4755 "${ROOTFS}/opt/brave.com/brave/chrome-sandbox"
     cat > "${ROOTFS}/usr/bin/brave-browser" <<'EOF'
 #!/bin/sh
-# Live image runs as the local live user; Chromium's setuid sandbox is not set
-# up, so start Brave with the sandbox disabled.
-exec /opt/brave.com/brave/brave --no-sandbox --no-first-run --password-store=basic "$@"
+# The sandbox stays on (setuid chrome-sandbox helper).
+exec /opt/brave.com/brave/brave --no-first-run --password-store=basic "$@"
 EOF
     chmod 0755 "${ROOTFS}/usr/bin/brave-browser"
   else
@@ -1159,6 +1186,20 @@ EOF
       mkdir -p "${ROOTFS}/usr/share/icons"
       cp -a "${ROOTFS}/opt/infinity-task-manager/usr/share/icons/." "${ROOTFS}/usr/share/icons/" 2>/dev/null || true
     fi
+    if [ -d "${ROOTFS}/opt/infinity-task-manager/share/icons" ]; then
+      mkdir -p "${ROOTFS}/usr/share/icons"
+      cp -a "${ROOTFS}/opt/infinity-task-manager/share/icons/." "${ROOTFS}/usr/share/icons/" 2>/dev/null || true
+    fi
+    # The AppDir icon name differs from the desktop entry icon name; install
+    # an alias so the taskbar and desktop shortcut show the real app icon.
+    for itm_icon in "${itm}/io.github.zawarbaigofficial.InfinityTaskManager.svg" \
+                    "${itm}/.DirIcon"; do
+      if [ -f "${itm_icon}" ]; then
+        install -Dm0644 "${itm_icon}" \
+          "${ROOTFS}/usr/share/icons/hicolor/scalable/apps/infinity-task-manager.svg"
+        break
+      fi
+    done
     [ -f "${itm}/version" ] && cp "${itm}/version" "${ROOTFS}/opt/infinity-task-manager/version"
 
     # Auto-update helper: checks the latest GitHub release and replaces the
@@ -1192,7 +1233,7 @@ chmod +x "$tmp/app.AppImage"
 if ! ( cd "$tmp" && ./app.AppImage --appimage-extract >/dev/null 2>&1 ); then
   rm -rf "$tmp"; exit 0
 fi
-if [ -d "$tmp/squashfs-root/usr" ]; then
+if [ -d "$tmp/squashfs-root/usr" ] || [ -x "$tmp/squashfs-root/AppRun" ]; then
   printf '%s\n' "$tag" > "$tmp/squashfs-root/version"
   rm -rf "$DIR.new" "$DIR.old"
   if cp -aL "$tmp/squashfs-root" "$DIR.new"; then
@@ -1218,7 +1259,7 @@ if [ -x /usr/lib/infinity/infinity-task-manager-update ]; then
   /usr/lib/infinity/infinity-task-manager-update >/tmp/infinity-task-manager-update.log 2>&1 < /dev/null &
 fi
 if [ -x "${APPDIR}/AppRun" ]; then
-  exec /bin/bash "${APPDIR}/AppRun" "$@"
+  exec "${APPDIR}/AppRun" "$@"
 fi
 exec "${APPDIR}/usr/bin/infinity-task-manager" "$@"
 EOF
@@ -1319,6 +1360,19 @@ build_iso() {
   kernel="$(ls -1 "${ROOTFS}"/boot/vmlinuz-* | head -n1)"
   cp "${kernel}" "${ISO_ROOT}/boot/vmlinuz"
   build_initramfs
+
+  # The live user needs real setuid root for sudo and the power helper.
+  # Some copy/unpack steps can drop the setuid bit or the owner, so enforce
+  # both right before packing. mksquashfs keeps file ownership and setuid bits
+  # when it runs as root and is not given -all-root or -no-xattrs; this build
+  # uses neither.
+  for setuid_bin in /usr/bin/sudo /usr/bin/infinity-power; do
+    if [ -f "${ROOTFS}${setuid_bin}" ]; then
+      chroot "${ROOTFS}" chown root:root "${setuid_bin}" 2>/dev/null ||
+        chown 0:0 "${ROOTFS}${setuid_bin}"
+      chmod 4755 "${ROOTFS}${setuid_bin}"
+    fi
+  done
 
   log "packing the squashfs root image"
   mksquashfs "${ROOTFS}" "${ISO_ROOT}/LiveOS/squashfs.img" \

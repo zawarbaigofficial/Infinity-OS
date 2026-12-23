@@ -115,6 +115,475 @@ Rules:
 
 ## Work log
 
+### 2026-12-23 — Fix missing Notepad/Task Manager, fonts, taskbar fallback; push Phase F
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (this commit; pushed with Phase F at the user's request)
+- **Changed:**
+  - **Emoji font loading:** removed `install_fonts` from both
+    `infinity-control` (`lib.rs`) and `infinity-desktop` (`theme.rs`).
+    `NotoColorEmoji.ttf` is a bitmap-only CBDT font that `ab_glyph`/epaint
+    cannot parse, so it was always rejected; the other Noto candidates came
+    only from the large `fonts-noto-core` package, which is no longer needed
+    because the indicators and Settings controls use painter-drawn vector
+    badges. Removed `fonts-noto-color-emoji` and `fonts-noto-core` from the
+    rootfs package list and removed `ab_glyph` from `infinity-control`
+    (`infinity-desktop` still uses it for `infinity-lock`). This supersedes
+    the font-loading lines in the Phase F entry.
+  - **Taskbar fallback:** `panel_watchdog` now accepts an empty socket name,
+    finds the Wayland socket itself while labwc is alive, and starts
+    `infinity-panel` once the socket appears. `run_compositor` always starts
+    the watchdog even when the 4 s socket lookup fails. The existing
+    `taskbar_running` check (`/proc/<pid>/cmdline` argv check) prevents a
+    second taskbar copy.
+  - **Why Notepad and Task Manager were missing from the last ISO:** the
+    published ISO (run 51, `5213e11`) was inspected: it contained
+    `/usr/lib/infinity/infinity-file-manager` and Brave, but no
+    `/usr/bin/infinity-notepad`, `/opt/infinity-notepad`,
+    `/opt/infinity-task-manager` or `/usr/bin/infinity-task-manager`.
+    - Task Manager: the `v1.0.0` AppImage uses a new `sharun` layout with
+      `AppRun`, `bin/`, `lib/` at the root and **no** `squashfs-root/usr`.
+      `fetch-upstream-apps.sh` required `squashfs-root/usr` and skipped it. It
+      now accepts either layout (and the same for the `dest` present check
+      and the in-image updater). `build-live-iso.sh` now runs
+      `${APPDIR}/AppRun` directly instead of `/bin/bash AppRun` (AppRun is an
+      ELF binary, so bash could never start it), copies `share/icons` and
+      installs the AppDir icon as `infinity-task-manager.svg`.
+    - Notepad: the download was skipped silently when the unauthenticated
+      GitHub API lookup failed or was rate-limited. `fetch-upstream-apps.sh`
+      now uses `GITHUB_TOKEN` (passed from the ISO workflow) with a direct
+      `releases/latest/download/<asset>` fallback, and resolves the tag from
+      the release redirect for the updater version file. The script now fails
+      if Task Manager, File Manager, Notepad or Brave is missing, and the
+      workflow step is no longer `continue-on-error`.
+    - File Manager: the fetch script already clones the latest upstream code
+      (`master` = `f93deb2d`, release v1.0); no change needed.
+  - **Release cleanup:** the workflow release job already deletes every old
+    release/tag before publishing `v1.0.0-beta`; the repository had only that
+    release and tag before this push.
+- **Files:** `rust-os/crates/infinity-control/src/lib.rs`,
+  `rust-os/crates/infinity-control/Cargo.toml`, `rust-os/Cargo.lock`,
+  `rust-os/crates/infinity-desktop/src/theme.rs`,
+  `rust-os/desktop/infinity-session.sh`, `rust-os/scripts/fetch-upstream-apps.sh`,
+  `build-live-iso.sh`, `.github/workflows/build-live-iso.yml`, `WORKING.md`.
+- **Checked:** `bash -n rust-os/scripts/fetch-upstream-apps.sh` (exit 0),
+  `sh -n rust-os/desktop/infinity-session.sh` (exit 0),
+  `bash -n build-live-iso.sh` (exit 0), `rc.xml` XML parse (exit 0),
+  `cargo check --workspace --manifest-path rust-os/Cargo.toml` (exit 0; only
+  the pre-existing `unused field license in workspace.package` warning),
+  fetched Task Manager v1.0.0 and Notepad v0.4.0 locally with the new fetch
+  script (SHA-256 verified, `AppRun` and binary present), and extracted the
+  old ISO squashfs to confirm the missing files.
+- **Not checked:** No display, Wayland session, D-Bus, polkitd, PAM, battery,
+  real laptop or booted ISO here. Not verified at runtime: Task Manager
+  starting from `AppRun` and its sharun libraries in the live session,
+  Notepad starting on labwc, the watchdog fallback starting the taskbar,
+  emoji/symbol rendering without Noto fonts (vector badges are used), and the
+  new ISO build/QEMU boot/release (left to the GitHub workflow).
+- **Next:** Push to `main`; watch the live ISO workflow, confirm the boot test
+  passes and `v1.0.0-beta` is replaced with the new ISO, then test Notepad,
+  Task Manager, File Manager and the taskbar on real hardware.
+
+### 2026-12-23 — Phase F: live ISO fixes, taskbar watchdog, colored badges and card UI
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (waiting for user review; not pushed)
+- **Changed:**
+  - **Polkit new-process race:** `infinity-polkit-agent` now checks
+    `/proc/loadavg` (last-created pid) every 30 ms and rescans `/proc`
+    immediately when it changes, with a 1 s full rescan for recycled pids
+    (was a fixed 2 s poll). `/proc/<pid>` owner uid is used as a cheap filter
+    before reading the real uid. This supersedes the “scans `/proc` every 2 s”
+    line in the Task D entry; a new process is registered within tens of ms.
+  - **Setuid on the live ISO:** `build-live-iso.sh` now runs `chown root:root`
+    and `chmod 4755` on `/usr/bin/sudo` and `/usr/bin/infinity-power` right
+    before `mksquashfs`; the pack command keeps ownership/setuid (no
+    `-all-root`). Also added `fonts-noto-color-emoji` and `fonts-noto-core` to
+    the rootfs package list.
+  - **Taskbar watchdog / vanishing panel:** `infinity-session.sh` has
+    `wayland_socket_name`, `taskbar_running` and `panel_watchdog`. After labwc
+    is up the watchdog starts `infinity-panel` as the desktop user with only
+    `WAYLAND_DISPLAY` in its child env (never exported in the session script),
+    logs “infinity-panel exited with status N; restarting” to
+    `/tmp/infinity-desktop.log`, clears stale popup pid files and restarts it
+    after 1 s. It stops when labwc is gone. The labwc autostart generated by
+    `build-live-iso.sh` now only starts `infinity-desktop` (the panel is
+    supervised by the session) and appends to the shared log. The taskbar
+    window ignores close requests (`ViewportCommand::CancelClose`) and logs
+    its exit result in `infinity-panel`. The `infinity-taskbar` rule in
+    `rc.xml` already had `serverDecoration=no`, `skipTaskbar`,
+    `skipWindowSwitcher`, `ignoreFocusRequest`, `fixedPosition`, `MoveTo`,
+    `ResizeTo` and `ToggleAlwaysOnTop`; placeholders and the 56 px `<margin>`
+    are unchanged.
+  - **Fonts and vector badges:** `infinity-control` (`apply_theme`) and
+    `infinity-desktop` (`theme::apply`) load Noto emoji/symbol/script fonts
+    from disk when present via `FontDefinitions`; each file is checked with
+    `ab_glyph` before loading because epaint panics on fonts it cannot parse
+    (for example bitmap-only color emoji). `ab_glyph = "0.2"` was added to
+    `infinity-control/Cargo.toml` (same version already in `Cargo.lock`).
+    New painter-drawn badges in `infinity-control/src/lib.rs` replace the
+    missing-glyph symbols (◈ ▣ ◎ ⌘ ♙ ◷ ⌨ ● ○ « » ⚙) in the Settings sidebar,
+    collapsed/expand chevron, wallpaper selection, accent swatches, status
+    pills and app rows. Infinity Terminal tabs get a colored status dot and
+    the toolbar actions get colored indicator dots; its “•” bullets became
+    ASCII. Zero font-glyph boxes or red missing-glyph triangles remain in
+    these controls.
+  - **Settings UI cards:** System → Device information is a 2-column grid of
+    rounded stat cards (OS version, base system, kernel, CPU, RAM with usage
+    bar, disk `/` with usage bar, session type) built from real `/proc/meminfo`,
+    `/proc/cpuinfo` and `df -kP /` data. Apps lists real `/usr/share/applications`
+    (plus system/user Flatpak exports) as rows with badge, name, source and an
+    argv-only `Open` button; the raw package text block is gone. Privacy uses
+    toggle rows with descriptions and a firewall status pill; Firewall & updates
+    uses Active/Inactive pills and only shows a collapsible scrollable output
+    box when text exists. Network, Devices, Time and About CLI output is also
+    collapsible.
+  - **Version and paths:** System shows `Infinity OS 1.0 Beta (1.0.0-beta)`
+    (`OS_VERSION_NAME`/`OS_VERSION_NUMBER`), matching `RELEASE` and the
+    workspace version; the `os_pretty_name` fallback and About card use the
+    same name. `home_dir()` falls back to the real uid's `/etc/passwd` home
+    instead of `/home/live`. Desktop icon grid spacing increased (18/20 px
+    margins, 112x108 cells) with room above the 56 px taskbar.
+- **Files:** `rust-os/crates/infinity-control/src/bin/infinity-polkit-agent.rs`,
+  `rust-os/crates/infinity-control/src/lib.rs`,
+  `rust-os/crates/infinity-control/src/settings.rs`,
+  `rust-os/crates/infinity-control/Cargo.toml`, `rust-os/Cargo.lock`,
+  `rust-os/crates/infinity-desktop/src/theme.rs`,
+  `rust-os/crates/infinity-desktop/src/terminal.rs`,
+  `rust-os/crates/infinity-desktop/src/main.rs`,
+  `rust-os/crates/infinity-desktop/src/bin/infinity-panel.rs`,
+  `rust-os/desktop/infinity-session.sh`, `build-live-iso.sh`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  (exit 0; only the pre-existing `unused field license in workspace.package`
+  warning), `sh -n rust-os/desktop/infinity-session.sh` (exit 0),
+  `bash -n build-live-iso.sh` (exit 0), `python3 -c 'import xml.etree.ElementTree
+  as ET; ET.parse("rust-os/desktop/labwc/rc.xml")'` (exit 0).
+- **Not checked:** No display, Wayland session, D-Bus, polkitd, PAM, battery,
+  real laptop or booted ISO here. Not verified at runtime: real laptop display,
+  Brave/maximized-window + taskbar interaction, the watchdog restarting a
+  crashed panel, `sudo apt update` and `infinity-power` setuid inside a rebuilt
+  ISO, Noto/emoji font rendering, the new Settings cards/badges, terminal
+  indicator colors, and whether the ~30 ms `/proc/loadavg` scan closes every
+  polkit new-process case.
+- **Next:** Review these changes; commit and push only when the user asks.
+
+### 2026-12-23 — Task D: PolicyKit authentication agent (`infinity-polkit-agent`)
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (waiting for user review before commit)
+- **Changed:** Added a native Rust PolicyKit authentication agent and fixed the
+  Settings idle sliders:
+  - New binary `infinity-polkit-agent`
+    (`rust-os/crates/infinity-control/src/bin/infinity-polkit-agent.rs`, SPDX
+    header). No new crates: it uses `zbus` 4.4 and `eframe`/`egui` 0.29, already
+    dependencies of `infinity-control`.
+    - Daemon mode: connects to the **system bus**, serves
+      `org.freedesktop.PolicyKit1.AuthenticationAgent` at
+      `/org/freedesktop/PolicyKit1/AuthenticationAgent`, and calls
+      `org.freedesktop.PolicyKit1.Authority.RegisterAuthenticationAgent` with a
+      `unix-process` subject (`pid`, `start-time` from `/proc/<pid>/stat`,
+      `uid` from the real uid; never `$USER`).
+    - Session tracking: Infinity OS has no systemd-logind or ConsoleKit, so
+      polkitd cannot map an arbitrary desktop process to a login session for
+      agent lookup. While it runs, the daemon scans `/proc` every 2 s and
+      registers a `unix-process` subject for every process of the desktop
+      user's real uid, so challenges from GNOME Software / udisks2 / other
+      desktop apps (including `system-bus-name` subjects, which polkitd
+      resolves to the process) reach this agent. It never registers another
+      user's processes. "already exists" replies are ignored; failures are
+      logged once per process.
+    - `BeginAuthentication` shows the dialog by starting the same binary with
+      `--prompt`; the request (action id, message, cookie, details, account
+      list) is sent over a private stdin pipe, never argv or environment. A
+      waiter future keeps the zbus executor free; `CancelAuthentication` or a
+      new request kills the dialog. Closing or cancelling returns a
+      `org.freedesktop.PolicyKit1.Error.Cancelled` error, helper failures
+      return `...Failed`; success is reported only after the helper prints
+      `SUCCESS`.
+    - Dialog (`--prompt`): dark Windows 11 styled egui window (app id
+      `infinity-polkit-agent`, 460x420) using the shared `infinity-control`
+      theme. Shows the request description, action id, requesting process
+      (`polkit.subject-pid`/`polkit.caller-pid`), an account selector
+      defaulting to the real uid's `/etc/passwd` account, a masked password
+      field, error/info lines, Cancel and Authenticate buttons, Enter to
+      submit and Escape to cancel. The password is sent only to the helper's
+      stdin and the buffer is zeroed afterwards; nothing is logged. Empty
+      passwords, a missing helper, PAM failure, closed window, cancellation
+      or a dead helper never authenticate (fail closed).
+    - Authentication uses polkitd's setuid PAM helper
+      (`/usr/lib/polkit-1/polkit-agent-helper-1`, then the
+      `/usr/lib/policykit-1` and `/usr/libexec` paths), the standard
+      mechanism every polkit agent uses; it reads the cookie from stdin and
+      calls `AuthenticationAgentResponse2` itself (PAM service `polkit-1`).
+      While the helper asks for a password the window stays open; a wrong
+      password shows “Incorrect password. Try again.” and the next submit
+      starts a fresh helper.
+    - The daemon handles SIGTERM/SIGINT: it kills any open dialog, unregisters
+      every subject it registered and exits. The dialog child sets
+      `PR_SET_PDEATHSIG` so it closes if the daemon dies, and it is given
+      `WAYLAND_DISPLAY=wayland-N` only when the daemon (started before labwc)
+      has no display variable set.
+  - `rust-os/crates/infinity-control/Cargo.toml`: new `infinity-polkit-agent`
+    bin.
+  - `rust-os/desktop/labwc/rc.xml`: new window rule for `infinity-polkit-agent`
+    (server decoration, skip taskbar/switcher, fixed centred position, 460x420,
+    `ToggleAlwaysOnTop`). The `<margin>` line, the taskbar height placeholders
+    and all existing rules are unchanged. New placeholders `@X_POLKIT@`,
+    `@Y_POLKIT@`, `@POLKIT_W@`, `@POLKIT_H@` are filled by the session script.
+  - `rust-os/desktop/infinity-session.sh`: computes the centred polkit dialog
+    position from the real screen size, and starts `infinity-polkit-agent` as
+    the desktop user after `polkitd` is started (system and session buses are
+    up), logging start success or a warning.
+  - `build-live-iso.sh`: installs `infinity-polkit-agent` to `/usr/bin` (0755)
+    and sets `root:root 4755` on `polkit-agent-helper-1` where present (the
+    live session has no systemd, so the systemd socket activation of polkitd
+    127+ is not used). `polkitd` is already in the optional package loop.
+  - `rust-os/crates/infinity-control/src/settings.rs`: the **Battery & idle**
+    card now saves the dim/lock/suspend values only when a slider is released
+    (`drag_stopped()` or a change without dragging), not on every drag step;
+    the checkbox and lid-close list still save at once. A save happens only
+    when a value differs from the saved config (single `write_config` call, so
+    no repeated rewrites and no repeated “saved” message), and the message is
+    only set when a save really occurred.
+- **Files:** `rust-os/crates/infinity-control/src/bin/infinity-polkit-agent.rs`
+  (new), `rust-os/crates/infinity-control/Cargo.toml`,
+  `rust-os/crates/infinity-control/src/settings.rs`,
+  `rust-os/desktop/labwc/rc.xml`, `rust-os/desktop/infinity-session.sh`,
+  `build-live-iso.sh`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  (exit 0; only the pre-existing `unused field license in workspace.package`
+  warning, no warnings from the new code),
+  `sh -n rust-os/desktop/infinity-session.sh` (exit 0),
+  `bash -n build-live-iso.sh` (exit 0), `python3 -c 'import
+  xml.etree.ElementTree as ET;
+  ET.parse("rust-os/desktop/labwc/rc.xml")'` (exit 0), placeholder and
+  `<margin>` checks.
+- **Not checked:** No display, Wayland session, D-Bus system/session bus,
+  `polkitd`, PAM login or installed disk here. Not run at runtime: real
+  `polkitd` agent registration (and whether the `/proc` scan is accepted for
+  each desktop process without logind), GNOME Software / udisks2 / `pkexec`
+  prompts, `AuthenticationAgentResponse2` via the setuid helper (including
+  whether Ubuntu 26.04's `polkitd` package ships the helper non-setuid), the
+  PAM `polkit-1` stack, the dialog look and its labwc rule (centring, always
+  on top, titlebar), the password masking/clearing, cancel/close paths and
+  the daemon signal shutdown. `infinity-session.sh` now logs the agent start
+  line; the CI QEMU boot test does not trigger an authentication prompt. The
+  Settings slider release behaviour and status message were compiled only and
+  not clicked in a window.
+- **Next:** Review this diff; after review, run CI and test on an installed
+  system (or the live ISO with a password-protected user): confirm
+  `/tmp/infinity-polkit-agent.log` shows the agent registered, trigger a
+  prompt (for example `pkexec id` or a udisks2 mount), check the dialog is
+  centred and on top, test a right and a wrong password, Cancel, Escape and
+  closing the window, and check `settings.conf` is written only once after
+  releasing a slider.
+
+### 2026-12-23 — Task C: Power & idle management daemon (`infinity-powerd`)
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (waiting for user review before commit)
+- **Changed:** Added a native Rust background daemon for battery, lid and idle
+  policy, plus settings and session wiring:
+  - New binary `infinity-powerd`
+    (`rust-os/crates/infinity-control/src/bin/infinity-powerd.rs`, SPDX header):
+    - Battery/power state is read from UPower on the system bus via zbus
+      (`/org/freedesktop/UPower/devices/DisplayDevice`, `Percentage`, `State`,
+      `IsPresent`). If UPower is not running, it falls back to
+      `/sys/class/power_supply` (`BAT*` capacity/energy/charge and status).
+    - Low-battery warnings use `org.freedesktop.Notifications` on the session
+      bus (Task A's `infinity-notify`). If that call fails, it starts
+      `infinity-panel --toast` directly. Warns once at <= 15% and once at <= 5%
+      while discharging; the flags reset above 20% or while charging/full.
+    - Lid state is read from `/proc/acpi/button/lid/*/state`, falling back to
+      UPower `LidIsClosed`. Policy key `lid_close_action` (`lock` default,
+      `ignore`, `suspend`). A `suspend` policy checks whether the root file
+      system is the live RAM overlay (`overlay`/`squashfs`/`tmpfs`) and locks
+      instead of suspending on the live USB session. Suspend goes through
+      UPower `Suspend`; a failed suspend locks the screen.
+    - Idle detection uses Wayland `ext-idle-notify-v1` (one notification per
+      enabled timeout). The daemon finds the labwc socket by itself
+      (`wayland-0`..`wayland-3` in `XDG_RUNTIME_DIR`, or `WAYLAND_DISPLAY` if
+      set); it does not need the session to export `WAYLAND_DISPLAY`. If the
+      compositor does not advertise the protocol, idle actions are disabled
+      with a log line and battery/lid monitoring stays active. A dropped
+      Wayland connection is retried every few seconds.
+    - Timeouts come from `settings.conf` and are clamped: `idle_enabled`
+      (default true), `idle_dim_min` (default 5, 0-120), `idle_lock_min`
+      (default 10, 0-240), `idle_suspend_min` (default 0 = off, 0-240). 0 turns
+      an action off. Screen dim/blank runs `wlopm --off/--on <output>` for the
+      connected DRM outputs (best effort; logs if `wlopm` is missing). Locking
+      starts `infinity-lock`; an already running lock process is not started
+      twice. Any `resumed` event restores the screen.
+    - Settings are reloaded every 5 seconds; a change rebuilds the idle
+      notifications without a restart. Logs go to stdout and
+      `/tmp/infinity-powerd.log`.
+  - `rust-os/crates/infinity-control/Cargo.toml`: new `infinity-powerd` bin;
+    direct dependencies `zbus = "4.4"`, `wayland-client = "0.31"` and
+    `wayland-protocols = "0.32"` with `client` + `staging` (all already in
+    `rust-os/Cargo.lock`; no new crate versions).
+  - `rust-os/crates/infinity-control/src/settings.rs`: the System page has a
+    new **Battery & idle** card: idle enable checkbox, dim/lock/suspend minute
+    sliders (0 = off) and the lid-close action list. Changes are saved to
+    `settings.conf` at once.
+  - `rust-os/desktop/infinity-session.sh`: starts `infinity-powerd` as the
+    desktop user after the session bus and `infinity-notify`, before labwc;
+    the daemon attaches to the Wayland socket when the compositor is up.
+    `stop_desktop` now also stops `infinity-lock` on a compositor restart.
+  - `build-live-iso.sh`: installs `infinity-powerd` to `/usr/bin` (mode 0755)
+    and adds `wlopm` to the optional rootfs packages for screen blanking.
+- **Files:** `rust-os/crates/infinity-control/src/bin/infinity-powerd.rs`
+  (new), `rust-os/crates/infinity-control/Cargo.toml`, `rust-os/Cargo.lock`,
+  `rust-os/crates/infinity-control/src/settings.rs`,
+  `rust-os/desktop/infinity-session.sh`, `build-live-iso.sh`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  (exit 0), `sh -n rust-os/desktop/infinity-session.sh` (exit 0),
+  `bash -n build-live-iso.sh` (exit 0).
+- **Not checked:** No display, Wayland session, D-Bus session/system bus,
+  UPower service, battery, laptop lid or live USB boot here. The daemon was
+  not started at runtime: UPower properties and `Suspend`, the sysfs fallback,
+  low-battery D-Bus/toast notifications, `ext-idle-notify-v1` under labwc
+  0.9.3 (whether labwc advertises it), `wlopm` screen blanking, idle lock via
+  `infinity-lock`, lid-close handling and the live-session suspend guard were
+  only compiled. The Settings card and its saved keys were not viewed.
+- **Next:** Review this diff; after review, run CI and test on a laptop and in
+  QEMU (battery drain, `wlopm` blank/unblank, idle lock, lid close, Settings
+  sliders). Task D (polkit agent) is not started yet.
+
+### 2026-12-23 — Task B: Wayland session lock screen (`infinity-lock`)
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (waiting for user review before commit)
+- **Changed:** Added a native Rust lock screen binary that locks the session with
+  the Wayland `ext-session-lock-v1` protocol (labwc 0.9 implements it):
+  - New binary `infinity-lock`
+    (`rust-os/crates/infinity-desktop/src/bin/infinity-lock.rs`, SPDX header):
+    binds `wl_compositor`, `wl_shm`, `wl_seat`, the outputs and
+    `ext_session_lock_manager_v1` from the registry, requests the lock, creates
+    one `ext_session_lock_surface_v1` per output and waits for each
+    `configure` event (acks the serial, then attaches the first buffer, as the
+    protocol requires). Rendering uses the same crates the workspace already
+    had in `Cargo.lock`: `tiny-skia` 0.11 for rectangles and `ab_glyph` 0.2 for
+    text (DejaVu Sans from `/usr/share/fonts/truetype/dejavu`); pixels go to a
+    memfd-backed `wl_shm` buffer (`ARGB8888`). It draws the current wallpaper
+    (from `settings.conf` / `~/.local/share/backgrounds/infinity` /
+    `/usr/share/backgrounds/infinity`, cover-cropped and darkened), or a solid
+    dark gradient when no picture exists, a live clock and date (reusing
+    `system::clock_strings`), the account name of the real uid (from
+    `/etc/passwd`, never `$USER`), a masked password field (bullet glyphs) and
+    an error line.
+  - Keyboard: `wl_keyboard` key events with a fixed US key map and Shift from
+    the `modifiers` event; Enter submits, Backspace deletes, Escape does
+    nothing. Caps Lock, other layouts, dead keys and key repeat are not
+    handled yet.
+  - PAM: talks to `libpam.so.0` loaded with `dlopen` (no build-time
+    `libpam0g-dev` needed) using service `login`. Fails closed: an empty
+    password is rejected before PAM is called, a missing library or PAM error
+    shows an error and keeps the screen locked, and `pam_acct_mgmt` must also
+    succeed. The password is never logged or printed; the worker thread
+    scrubs its copy after the attempt. Changing the password runs on a worker
+    thread; the UI shows “Checking password…”.
+  - Passwordless accounts (the live image user): `passwd -S <user>` status
+    other than `P` (for example `NP` or `L`) shows a toast and log message and
+    exits without locking, so the user is told instead of being trapped.
+  - Unlock sends `unlock_and_destroy`, destroys the lock surfaces and buffers,
+    then does a `wl_display.sync` roundtrip so the unlock reaches the
+    compositor before exit. If the compositor refuses the lock (`finished`), a
+    toast is shown. If the lock is still held when the loop ends unexpectedly,
+    the process stays alive, because the protocol says a dead locker leaves
+    the session locked.
+  - `apps::lock_screen()` launches `infinity-lock`; the Start menu and Quick
+    settings in `infinity-panel` get a **Lock** button; `rc.xml` binds `W-l`
+    (`Super+L`) to `infinity-lock`; `build-live-iso.sh` installs the binary to
+    `/usr/bin/infinity-lock` and adds the runtime PAM packages `libpam0g`,
+    `libpam-runtime` and `libpam-modules` to the rootfs.
+  - New direct dependencies in `rust-os/crates/infinity-desktop/Cargo.toml`:
+    `tiny-skia = "0.11"`, `ab_glyph = "0.2"` and `wayland-protocols = "0.32"`
+    with features `client` and `staging` (all three were already in
+    `rust-os/Cargo.lock`; the lock now lists them under `infinity-desktop` and
+    adds `png` 0.17.16, which `tiny-skia`/`sctk-adwaita` already resolved).
+    No new crates beyond that and no `kwin`, `Qt`, `KF6`, `snapd` or
+    `infinity-store`.
+- **Files:** `rust-os/crates/infinity-desktop/src/bin/infinity-lock.rs` (new),
+  `rust-os/crates/infinity-desktop/Cargo.toml`, `rust-os/Cargo.lock`,
+  `rust-os/crates/infinity-desktop/src/apps.rs`,
+  `rust-os/crates/infinity-desktop/src/bin/infinity-panel.rs`,
+  `rust-os/desktop/labwc/rc.xml`, `build-live-iso.sh`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  (exit 0), `sh -n rust-os/desktop/infinity-session.sh` (exit 0),
+  `bash -n build-live-iso.sh` (exit 0) and the `rc.xml` XML parse (exit 0).
+  The placeholders and `<margin bottom="@TASKBAR_H@">` in `rc.xml` are
+  unchanged; only the `W-l` keybind was added.
+- **Not checked:** No display, Wayland session, labwc or PAM login here: the
+  lock screen was not started, `ext-session-lock-v1` rendering was not viewed
+  on a screen or in QEMU, PAM authentication was not tried with a real
+  password, the `W-l` keybind and the Lock buttons were not clicked, and the
+  passwordless live-user path was not run at runtime. The US key map,
+  wallpaper scaling and font drawing were only compiled. The CI QEMU boot
+  test does not press `Super+L`.
+- **Next:** Review this diff; after review, run CI and test in a real session
+  (`Super+L`, type the installer password, press Enter, check a wrong password
+  shows the error and remains locked). Task C (power/idle daemon) and Task D
+  (polkit agent) wait for review.
+
+### 2026-12-23 — Task A: D-Bus notification daemon (`org.freedesktop.Notifications`)
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (waiting for user review before commit)
+- **Changed:** Added a small D-Bus notification server using the `zbus` 4.4
+  crate that is already in `Cargo.lock` (via `accesskit_unix`) and
+  `futures-lite` 2.7 (also already in the lock):
+  - New binary `infinity-notify` (`src/bin/infinity-notify.rs`) owns
+    `org.freedesktop.Notifications` on `/org/freedesktop/Notifications` and
+    implements `GetCapabilities`, `Notify`, `CloseNotification`,
+    `GetServerInformation`, plus the `NotificationClosed` and `ActionInvoked`
+    signals. `Notify` gets a record id, replaces the toast and returns the id;
+    `CloseNotification` closes the toast when its id is the current one and
+    emits `NotificationClosed` (reason 3); a new notification that replaces the
+    old toast emits `NotificationClosed` (reason 2) for the old id. If the
+    session bus is missing the daemon logs and exits.
+  - New shared module `src/notify.rs`: history file
+    `$XDG_RUNTIME_DIR/infinity-notifications.tsv` (max 50 records, atomic
+    rename write, tabs/newlines cleaned), `record`, `recent`, `clear`,
+    `truncate`, `toast_text`. Exposed as `infinity_desktop::notify`.
+  - `infinity-panel`: quick settings popup shows the last 3 notifications with
+    a Clear button (window height 448 -> 570 in the panel and the session
+    placeholder); incoming notifications use the existing `--toast` popup via
+    `apps::open_popup("toast", ...)`, so internal panel toasts keep working as
+    before. `apps::runtime_dir()` is now `pub`.
+  - `rust-os/desktop/infinity-session.sh`: starts `infinity-notify` as the
+    desktop user after the session D-Bus socket exists.
+  - `build-live-iso.sh`: installs `infinity-notify` to `/usr/bin`.
+  - Also applied the patch from the attached `infinity-os-security-v2.txt`
+    (entry below): Brave runs with its setuid `chrome-sandbox` instead of
+    `--no-sandbox`, `infinity-power` is `root:sudo` mode 4750, and the session
+    sets `fs.protected_*`, `fs.suid_dumpable=0`, `kernel.kptr_restrict=1`.
+  - No new Rust, system or service dependencies: `zbus` and `futures-lite`
+    were already in `rust-os/Cargo.lock`.
+- **Files:** `rust-os/crates/infinity-desktop/src/notify.rs` (new),
+  `rust-os/crates/infinity-desktop/src/bin/infinity-notify.rs` (new),
+  `rust-os/crates/infinity-desktop/src/lib.rs`,
+  `rust-os/crates/infinity-desktop/src/apps.rs`,
+  `rust-os/crates/infinity-desktop/src/bin/infinity-panel.rs`,
+  `rust-os/crates/infinity-desktop/Cargo.toml`, `rust-os/Cargo.lock`,
+  `rust-os/desktop/infinity-session.sh`, `build-live-iso.sh`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`,
+  `sh -n rust-os/desktop/infinity-session.sh`, `bash -n build-live-iso.sh`.
+- **Not checked:** No display, session bus, or ISO build here: the daemon was
+  not started, `org.freedesktop.Notifications` was not called from a real
+  client (for example `notify-send`), the toast/quick settings list were not
+  viewed, Brave with the sandbox, the 4750 power helper and the kernel
+  sysctls were not tested at runtime. The CI QEMU boot test only checks that
+  the session and desktop start.
+- **Next:** Review this diff; after review, run CI and test with
+  `notify-send "Test" "Hello from D-Bus"`, then Start menu > Quick settings
+  for the history list. Task B (lock screen, power daemon, polkit) waits for
+  review.
+
+### 2026-12-23 — Brave sandbox, power helper group, kernel hardening
+- **Agent:** Claude
+- **Commit:** pending
+- **Changed:** Brave runs with its setuid sandbox instead of `--no-sandbox`;
+  `infinity-power` is `root:sudo 4750`; the session sets `fs.protected_*`,
+  `fs.suid_dumpable=0` and `kernel.kptr_restrict=1`.
+- **Files:** `build-live-iso.sh`, `rust-os/desktop/infinity-session.sh`, `WORKING.md`
+- **Checked:** shell syntax.
+- **Not checked:** ISO build, QEMU boot, Brave start, power off.
+- **Next:** Run the CI build, then test Brave and power off.
+
 ### 2026-12-22 — Security/bug fixes, contributor checks, release cleanup
 - **Agent:** OSBuilder (Muse)
 - **Commit:** `pending` (this commit; CI run recorded in a follow-up entry)

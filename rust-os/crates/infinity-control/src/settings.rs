@@ -108,22 +108,49 @@ impl Section {
             Section::About => "About",
         }
     }
-    fn glyph(self) -> &'static str {
+    fn badge(self) -> BadgeIcon {
         match self {
-            Section::System => "▣",
-            Section::Personalization => "◈",
-            Section::Network => "◎",
-            Section::Devices => "⌘",
-            Section::Apps => "▦",
-            Section::Accounts => "♙",
-            Section::TimeLanguage => "◷",
-            Section::Keyboard => "⌨",
-            Section::Mouse => "◉",
-            Section::Privacy => "◈",
-            Section::Firewall => "▤",
-            Section::About => "∞",
+            Section::System => BadgeIcon::System,
+            Section::Personalization => BadgeIcon::Personalization,
+            Section::Network => BadgeIcon::Network,
+            Section::Devices => BadgeIcon::Devices,
+            Section::Apps => BadgeIcon::Apps,
+            Section::Accounts => BadgeIcon::Accounts,
+            Section::TimeLanguage => BadgeIcon::Time,
+            Section::Keyboard => BadgeIcon::Keyboard,
+            Section::Mouse => BadgeIcon::Mouse,
+            Section::Privacy => BadgeIcon::Privacy,
+            Section::Firewall => BadgeIcon::Firewall,
+            Section::About => BadgeIcon::About,
         }
     }
+}
+
+#[derive(Clone)]
+struct AppRow {
+    name: String,
+    exec: String,
+    source: String,
+}
+
+/// Launch a .desktop entry's Exec line with argv (never through a shell).
+fn open_desktop_app(app: &AppRow) {
+    let mut parts = app.exec.split_whitespace();
+    let Some(program) = parts.next() else { return };
+    let program = program.trim_matches('"');
+    if program.is_empty() {
+        return;
+    }
+    let args: Vec<&str> = parts
+        .map(|arg| arg.trim_matches('"'))
+        .filter(|arg| !arg.is_empty() && !arg.starts_with('%'))
+        .collect();
+    let _ = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
 }
 
 const WALLPAPERS: &[(&str, &str, Color32)] = &[
@@ -251,11 +278,17 @@ struct SettingsApp {
     camera: bool,
     microphone: bool,
     location: bool,
+    idle_enabled: bool,
+    idle_dim_min: u32,
+    idle_lock_min: u32,
+    idle_suspend_min: u32,
+    lid_action: String,
     net_text: String,
     devices_text: String,
     firewall_text: String,
     firewall_on: bool,
-    apps_text: String,
+    apps: Vec<AppRow>,
+    app_count: usize,
     job_log: String,
     job_rx: Option<Receiver<String>>,
     busy: bool,
@@ -306,11 +339,30 @@ impl SettingsApp {
             camera: config_value(&config, "camera", "true") == "true",
             microphone: config_value(&config, "microphone", "true") == "true",
             location: config_value(&config, "location", "false") == "true",
+            idle_enabled: config_value(&config, "idle_enabled", "true") != "false",
+            idle_dim_min: config_value(&config, "idle_dim_min", "5")
+                .parse::<u32>()
+                .unwrap_or(5)
+                .clamp(0, 120),
+            idle_lock_min: config_value(&config, "idle_lock_min", "10")
+                .parse::<u32>()
+                .unwrap_or(10)
+                .clamp(0, 240),
+            idle_suspend_min: config_value(&config, "idle_suspend_min", "0")
+                .parse::<u32>()
+                .unwrap_or(0)
+                .clamp(0, 240),
+            lid_action: match config_value(&config, "lid_close_action", "lock").as_str() {
+                "ignore" => "ignore".to_string(),
+                "suspend" => "suspend".to_string(),
+                _ => "lock".to_string(),
+            },
             net_text: String::new(),
             devices_text: String::new(),
             firewall_text: String::new(),
             firewall_on: false,
-            apps_text: String::new(),
+            apps: Vec::new(),
+            app_count: 0,
             job_log: String::new(),
             job_rx: None,
             busy: false,
@@ -364,6 +416,49 @@ impl SettingsApp {
         }
     }
 
+    /// True when the idle/lid controls differ from the values saved in
+    /// settings.conf, so a slider release without a value change does not
+    /// rewrite the file or show the save message again.
+    fn power_idle_dirty(&self) -> bool {
+        let saved = |key: &str, default: &str| config_value(&self.config, key, default);
+        saved("idle_enabled", "true") != self.idle_enabled.to_string()
+            || saved("idle_dim_min", "5") != self.idle_dim_min.to_string()
+            || saved("idle_lock_min", "10") != self.idle_lock_min.to_string()
+            || saved("idle_suspend_min", "0") != self.idle_suspend_min.to_string()
+            || saved("lid_close_action", "lock") != self.lid_action
+    }
+
+    /// Save the power/idle settings read by `infinity-powerd` from settings.conf.
+    /// Called on a slider release or a discrete control change, never while a
+    /// slider is being dragged.
+    fn save_power_idle(&mut self) {
+        self.idle_dim_min = self.idle_dim_min.clamp(0, 120);
+        self.idle_lock_min = self.idle_lock_min.clamp(0, 240);
+        self.idle_suspend_min = self.idle_suspend_min.clamp(0, 240);
+        if !matches!(self.lid_action.as_str(), "ignore" | "lock" | "suspend") {
+            self.lid_action = "lock".to_string();
+        }
+        if !self.power_idle_dirty() {
+            return;
+        }
+        let pairs = [
+            ("idle_enabled", self.idle_enabled.to_string()),
+            ("idle_dim_min", self.idle_dim_min.to_string()),
+            ("idle_lock_min", self.idle_lock_min.to_string()),
+            ("idle_suspend_min", self.idle_suspend_min.to_string()),
+            ("lid_close_action", self.lid_action.clone()),
+        ];
+        let mut cfg = read_config();
+        for (key, value) in pairs {
+            cfg.insert(key.to_string(), value.clone());
+            self.config.insert(key.to_string(), value);
+        }
+        match write_config(&cfg) {
+            Ok(()) => self.status = "Power and idle settings saved".to_string(),
+            Err(e) => self.status = format!("Could not save power settings: {e}"),
+        }
+    }
+
     fn refresh_network(&mut self) {
         let status = cmd_output("nmcli", &["-t", "general", "status"]);
         let devices = cmd_output("nmcli", &["-t", "device", "status"]);
@@ -392,16 +487,61 @@ impl SettingsApp {
     }
 
     fn refresh_apps(&mut self) {
-        let list = shell(
-            "for f in /usr/share/applications/*.desktop; do [ -r \"$f\" ] || continue; n=$(sed -n 's/^Name=//p' \"$f\" | head -n1); [ -n \"$n\" ] && printf '%s\\n' \"$n\"; done | sort -u",
+        let mut rows: Vec<AppRow> = Vec::new();
+        let user_flatpak = format!(
+            "{}/.local/share/flatpak/exports/share/applications",
+            home_dir().display()
         );
-        let count = list.lines().filter(|l| !l.trim().is_empty()).count();
-        let preview: Vec<&str> = list.lines().take(40).collect();
-        self.apps_text = format!(
-            "{count} applications installed.\n\n{}\n\nDefault browser: Brave Browser\nUbuntu package base: {}",
-            preview.join("\n"),
-            os_pretty_name()
-        );
+        let dirs = [
+            "/usr/share/applications".to_string(),
+            "/var/lib/flatpak/exports/share/applications".to_string(),
+            user_flatpak,
+        ];
+        for dir in dirs {
+            let Ok(entries) = fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                    continue;
+                }
+                let Ok(text) = fs::read_to_string(&path) else { continue };
+                let mut name = String::new();
+                let mut exec = String::new();
+                let mut hidden = false;
+                for line in text.lines() {
+                    if let Some(v) = line.strip_prefix("Name=") {
+                        if name.is_empty() {
+                            name = v.trim().to_string();
+                        }
+                    } else if let Some(v) = line.strip_prefix("Exec=") {
+                        if exec.is_empty() {
+                            exec = v.trim().to_string();
+                        }
+                    } else if line.trim() == "NoDisplay=true" {
+                        hidden = true;
+                    }
+                }
+                if hidden || name.is_empty() || exec.is_empty() {
+                    continue;
+                }
+                if rows.iter().any(|r| r.name == name) {
+                    continue;
+                }
+                let source = if dir.contains("flatpak") || exec.contains("flatpak") {
+                    "Flatpak"
+                } else {
+                    "APT / desktop"
+                };
+                rows.push(AppRow {
+                    name,
+                    exec,
+                    source: source.to_string(),
+                });
+            }
+        }
+        rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        self.app_count = rows.len();
+        self.apps = rows;
     }
 
     /// Push the selected GTK theme, icon pack, cursor, colour mode, accent and
@@ -634,21 +774,44 @@ impl SettingsApp {
         ui.add_space(10.0);
         let compact = self.sidebar_compact;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("⚙").size(24.0).color(ACCENT));
+            let (logo_rect, _) =
+                ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+            paint_badge(ui.painter(), logo_rect, BadgeIcon::System);
             if !compact {
                 ui.label(RichText::new("Settings").size(20.0).strong());
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (btn, resp) =
+                    ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+                let p = ui.painter();
+                if resp.hovered() {
+                    p.rect_filled(btn, Rounding::same(6.0), HOVER);
+                }
+                let c = btn.center();
+                let color = if resp.hovered() { Color32::WHITE } else { TEXT };
+                // Vector chevron: no font glyph needed.
+                let dir = if compact { 1.0 } else { -1.0 };
+                let st = Stroke::new(1.6, color);
+                p.line_segment(
+                    [
+                        c + egui::vec2(-2.5 * dir, -4.5),
+                        c + egui::vec2(2.5 * dir, 0.0),
+                    ],
+                    st,
+                );
+                p.line_segment(
+                    [
+                        c + egui::vec2(2.5 * dir, 0.0),
+                        c + egui::vec2(-2.5 * dir, 4.5),
+                    ],
+                    st,
+                );
                 let tip = if compact {
                     "Expand sidebar"
                 } else {
                     "Collapse sidebar"
                 };
-                if ui
-                    .add(egui::Button::new(RichText::new(if compact { "»" } else { "«" }).size(15.0)))
-                    .on_hover_text(tip)
-                    .clicked()
-                {
+                if resp.on_hover_text(tip).clicked() {
                     self.sidebar_compact = !self.sidebar_compact;
                     let _ = set_config(
                         "settings_sidebar_compact",
@@ -660,28 +823,42 @@ impl SettingsApp {
         ui.add_space(14.0);
         for section in Section::ALL {
             let selected = self.section == *section;
-            let text = if compact {
-                section.glyph().to_string()
+            let width = ui.available_width();
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::vec2(width, 40.0), egui::Sense::click());
+            let p = ui.painter();
+            if selected {
+                p.rect_filled(rect, Rounding::same(8.0), Color32::from_rgb(0x2A, 0x36, 0x52));
+                p.rect_filled(
+                    egui::Rect::from_min_size(
+                        egui::pos2(rect.left(), rect.top() + 8.0),
+                        egui::vec2(3.0, rect.height() - 16.0),
+                    ),
+                    Rounding::same(1.5),
+                    ACCENT,
+                );
+            } else if resp.hovered() {
+                p.rect_filled(rect, Rounding::same(8.0), Color32::from_white_alpha(10));
+            }
+            let badge_rect = if compact {
+                egui::Rect::from_center_size(rect.center(), egui::vec2(26.0, 26.0))
             } else {
-                format!("{}   {}", section.glyph(), section.label())
-            };
-            let resp = ui.add_sized(
-                [ui.available_width(), 38.0],
-                egui::Button::new(
-                    RichText::new(text)
-                        .size(if compact { 17.0 } else { 13.5 })
-                        .color(if selected { Color32::WHITE } else { TEXT }),
+                egui::Rect::from_center_size(
+                    egui::pos2(rect.left() + 25.0, rect.center().y),
+                    egui::vec2(26.0, 26.0),
                 )
-                .fill(if selected {
-                    Color32::from_rgb(0x2A, 0x36, 0x52)
-                } else {
-                    Color32::TRANSPARENT
-                })
-                .stroke(Stroke::NONE)
-                .rounding(Rounding::same(7.0)),
-            )
-            .on_hover_text(section.label());
-            if resp.clicked() {
+            };
+            paint_badge(p, badge_rect, section.badge());
+            if !compact {
+                p.text(
+                    egui::pos2(rect.left() + 46.0, rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    section.label(),
+                    egui::FontId::proportional(13.5),
+                    if selected { Color32::WHITE } else { TEXT },
+                );
+            }
+            if resp.on_hover_text(section.label()).clicked() {
                 self.section = *section;
                 self.status.clear();
             }
@@ -712,25 +889,139 @@ impl SettingsApp {
                 }
             });
         });
-        let mem = read_trim("/proc/meminfo");
-        let total = mem
+        // Real memory usage from /proc/meminfo (kB).
+        let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        let mem_kb = |key: &str| -> f64 {
+            meminfo
+                .lines()
+                .find_map(|l| l.strip_prefix(key))
+                .and_then(|v| v.split_whitespace().next())
+                .and_then(|n| n.parse::<f64>().ok())
+                .unwrap_or(0.0)
+        };
+        let total_kb = mem_kb("MemTotal:");
+        let avail_kb = mem_kb("MemAvailable:");
+        let used_kb = (total_kb - avail_kb).max(0.0);
+        let mem_ratio = if total_kb > 0.0 {
+            (used_kb / total_kb) as f32
+        } else {
+            0.0
+        };
+        let mem_text = format!(
+            "{:.1} GB used of {:.1} GB",
+            used_kb / 1048576.0,
+            total_kb / 1048576.0
+        );
+        // Real CPU name from /proc/cpuinfo.
+        let cpu = fs::read_to_string("/proc/cpuinfo")
+            .ok()
+            .and_then(|text| {
+                text.lines().find_map(|line| {
+                    line.strip_prefix("model name")
+                        .map(|v| v.trim_start_matches([':', ' ', '\t']).to_string())
+                })
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Unknown processor".to_string());
+        // Real root filesystem usage from `df -kP /` (parsed, no shell).
+        let df = cmd_output("df", &["-kP", "/"]);
+        let df_cols: Vec<&str> = df
             .lines()
-            .find_map(|l| l.strip_prefix("MemTotal:"))
-            .map(|v| v.trim().split_whitespace().next().unwrap_or("0").to_string())
-            .unwrap_or_else(|| "0".into());
-        let total_gb = total.parse::<f64>().unwrap_or(0.0) / 1024.0 / 1024.0;
-        let disk = shell("df -h / | tail -n1 | awk '{print $2\" total, \"$3\" used, \"$4\" free\"}'");
-        let cpu = shell("grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'");
+            .nth(1)
+            .map(|l| l.split_whitespace().collect())
+            .unwrap_or_default();
+        let (disk_text, disk_ratio) = if df_cols.len() >= 5 {
+            let total: f64 = df_cols[1].parse().unwrap_or(0.0);
+            let used: f64 = df_cols[2].parse().unwrap_or(0.0);
+            let avail: f64 = df_cols[3].parse().unwrap_or(0.0);
+            let ratio = if used + avail > 0.0 {
+                (used / (used + avail)) as f32
+            } else {
+                0.0
+            };
+            (
+                format!(
+                    "{:.1} GB used of {:.1} GB",
+                    used / 1048576.0,
+                    total / 1048576.0
+                ),
+                ratio,
+            )
+        } else {
+            ("Usage unavailable".to_string(), 0.0)
+        };
         card(ui, "Device information", |ui| {
-            ui.label("Operating system: Infinity OS 1.5");
-            ui.label(format!("Base system: {}", os_pretty_name()));
-            ui.label(format!("Kernel: {}", read_trim("/proc/sys/kernel/osrelease")));
-            ui.label(format!("Processor: {}", cpu.trim()));
-            ui.label(format!("Memory: {:.1} GB", total_gb));
-            ui.label(format!("Disk (/): {}", disk.trim()));
-            ui.label(format!(
-                "Session: Wayland (labwc) · XWayland for Windows apps"
-            ));
+            ui.columns(2, |cols| {
+                stat_tile(
+                    &mut cols[0],
+                    BadgeIcon::System,
+                    "Operating system",
+                    &format!("{OS_VERSION_NAME} ({OS_VERSION_NUMBER})"),
+                    None,
+                );
+                cols[0].add_space(8.0);
+                stat_tile(
+                    &mut cols[0],
+                    BadgeIcon::System,
+                    "Kernel",
+                    &read_trim("/proc/sys/kernel/osrelease"),
+                    None,
+                );
+                cols[0].add_space(8.0);
+                stat_tile(
+                    &mut cols[0],
+                    BadgeIcon::System,
+                    "Memory (RAM)",
+                    &mem_text,
+                    Some((
+                        mem_ratio,
+                        if mem_ratio > 0.9 {
+                            ACCENT_RED
+                        } else {
+                            ACCENT_BLUE
+                        },
+                    )),
+                );
+                cols[0].add_space(8.0);
+                stat_tile(
+                    &mut cols[0],
+                    BadgeIcon::About,
+                    "Session type",
+                    "Wayland / labwc + XWayland",
+                    None,
+                );
+
+                stat_tile(
+                    &mut cols[1],
+                    BadgeIcon::System,
+                    "Base system",
+                    &os_pretty_name(),
+                    None,
+                );
+                cols[1].add_space(8.0);
+                stat_tile(
+                    &mut cols[1],
+                    BadgeIcon::System,
+                    "Processor (CPU)",
+                    &cpu,
+                    None,
+                );
+                cols[1].add_space(8.0);
+                stat_tile(
+                    &mut cols[1],
+                    BadgeIcon::Package,
+                    "Disk (/)",
+                    &disk_text,
+                    Some((
+                        disk_ratio,
+                        if disk_ratio > 0.9 {
+                            ACCENT_RED
+                        } else {
+                            ACCENT_GREEN
+                        },
+                    )),
+                );
+            });
         });
         card(ui, "Power", |ui| {
             ui.horizontal(|ui| {
@@ -750,6 +1041,56 @@ impl SettingsApp {
                     let _ = Command::new("infinity-task-manager").spawn();
                 }
             });
+        });
+        card(ui, "Battery & idle", |ui| {
+            let mut changed = ui
+                .checkbox(&mut self.idle_enabled, "Enable idle actions (dim, lock, suspend)")
+                .changed();
+            ui.horizontal(|ui| {
+                ui.label("Dim / blank screen after");
+                changed |= slider_save_on_release(ui, &mut self.idle_dim_min, 0..=120, " min");
+            });
+            ui.horizontal(|ui| {
+                ui.label("Lock screen after");
+                changed |= slider_save_on_release(ui, &mut self.idle_lock_min, 0..=240, " min");
+            });
+            ui.horizontal(|ui| {
+                ui.label("Suspend after (0 = off)");
+                changed |=
+                    slider_save_on_release(ui, &mut self.idle_suspend_min, 0..=240, " min");
+            });
+            ui.horizontal(|ui| {
+                ui.label("On lid close");
+                let mut lid = self.lid_action.clone();
+                egui::ComboBox::from_id_salt("lid-action")
+                    .selected_text(match lid.as_str() {
+                        "ignore" => "Do nothing",
+                        "suspend" => "Suspend (installed system)",
+                        _ => "Lock the screen",
+                    })
+                    .width(200.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut lid, "lock".into(), "Lock the screen");
+                        ui.selectable_value(&mut lid, "ignore".into(), "Do nothing");
+                        ui.selectable_value(
+                            &mut lid,
+                            "suspend".into(),
+                            "Suspend (installed system)",
+                        );
+                    });
+                if lid != self.lid_action {
+                    self.lid_action = lid;
+                    changed = true;
+                }
+            });
+            if changed {
+                self.save_power_idle();
+            }
+            ui.label(
+                RichText::new("0 minutes turns an idle action off. Applied by infinity-powerd; on the live USB session suspend falls back to locking.")
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
         });
     }
 
@@ -807,14 +1148,18 @@ impl SettingsApp {
                     ui.painter().text(
                         egui::Pos2::new(tile.center().x, tile.bottom() - 14.5),
                         egui::Align2::CENTER_CENTER,
-                        if selected {
-                            format!("● {name}")
-                        } else {
-                            name.to_string()
-                        },
+                        *name,
                         egui::FontId::proportional(11.0),
                         Color32::WHITE,
                     );
+                    if selected {
+                        // Crisp vector check badge (no font glyph).
+                        let check_rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(tile.right() - 24.0, tile.top() + 6.0),
+                            egui::vec2(18.0, 18.0),
+                        );
+                        paint_badge(ui.painter(), check_rect, BadgeIcon::Check);
+                    }
                     if resp.clicked() {
                         self.wallpaper = (*id).to_string();
                         self.save_config();
@@ -859,17 +1204,23 @@ impl SettingsApp {
                     let resp = ui.add_sized(
                         [104.0, 44.0],
                         egui::Button::new(
-                            RichText::new(if selected {
-                                format!("● {name}")
-                            } else {
-                                format!("○ {name}")
-                            })
-                            .color(Color32::BLACK)
-                            .strong(),
+                            RichText::new(*name).color(Color32::BLACK).strong(),
                         )
                         .fill(*color)
-                        .rounding(Rounding::same(8.0)),
+                        .rounding(Rounding::same(8.0))
+                        .stroke(if selected {
+                            Stroke::new(2.5, Color32::WHITE)
+                        } else {
+                            Stroke::NONE
+                        }),
                     );
+                    if selected {
+                        let check_rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(resp.rect.right() - 18.0, resp.rect.top() + 4.0),
+                            egui::vec2(14.0, 14.0),
+                        );
+                        paint_badge(ui.painter(), check_rect, BadgeIcon::Check);
+                    }
                     if resp.clicked() {
                         self.accent = (*id).to_string();
                         self.apply_theme_system();
@@ -1014,13 +1365,13 @@ impl SettingsApp {
             );
         });
         card(ui, "NetworkManager state", |ui| {
-            monospace(ui, &self.net_text);
+            collapsible_output(ui, "nm-state", "Show NetworkManager details", &self.net_text);
         });
         if self.busy {
             ui.label(RichText::new("Working...").color(ACCENT));
         }
-        if !self.job_log.is_empty() && self.job_rx.is_none() {
-            ui.label(RichText::new(&self.job_log).size(11.5).color(TEXT_DIM));
+        if self.job_rx.is_none() && !self.job_log.is_empty() {
+            collapsible_output(ui, "network-job", "Show command output", &self.job_log);
         }
     }
 
@@ -1039,7 +1390,7 @@ impl SettingsApp {
                 }
             });
             ui.add_space(6.0);
-            monospace(ui, &self.devices_text);
+            collapsible_output(ui, "device-list", "Show detected hardware list", &self.devices_text);
         });
     }
 
@@ -1063,7 +1414,67 @@ impl SettingsApp {
             ui.label(RichText::new(format!("Flatpak: {} · Ubuntu packages: apt / dpkg", cmd_output("flatpak", &["--version"]).lines().next().unwrap_or("not available"))).size(11.5).color(TEXT_DIM));
         });
         card(ui, "Installed applications", |ui| {
-            monospace(ui, &self.apps_text);
+            let apt_count = installed_packages().len();
+            ui.label(
+                RichText::new(format!(
+                    "{} desktop applications · {} Ubuntu APT packages installed",
+                    self.app_count, apt_count
+                ))
+                .size(11.5)
+                .color(TEXT_DIM),
+            );
+            ui.add_space(6.0);
+            let mut launch: Option<usize> = None;
+            egui::ScrollArea::vertical()
+                .id_salt("installed-apps-list")
+                .max_height(300.0)
+                .show(ui, |ui| {
+                    for (index, app) in self.apps.iter().enumerate() {
+                        egui::Frame::none()
+                            .fill(ELEVATED)
+                            .rounding(Rounding::same(8.0))
+                            .inner_margin(Margin::symmetric(12.0, 8.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    let (badge_rect, _) = ui.allocate_exact_size(
+                                        egui::vec2(30.0, 30.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    paint_badge(ui.painter(), badge_rect, BadgeIcon::App);
+                                    ui.vertical(|ui| {
+                                        ui.label(RichText::new(&app.name).size(13.0).strong());
+                                        let executable = app
+                                            .exec
+                                            .split_whitespace()
+                                            .next()
+                                            .unwrap_or("")
+                                            .trim_matches('"');
+                                        ui.label(
+                                            RichText::new(format!("{} · {}", app.source, executable))
+                                                .size(10.5)
+                                                .color(TEXT_DIM),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if button(ui, "Open") {
+                                                launch = Some(index);
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                        ui.add_space(4.0);
+                    }
+                });
+            if let Some(index) = launch {
+                if let Some(app) = self.apps.get(index) {
+                    open_desktop_app(app);
+                    self.status = format!("Opening {}", app.name);
+                }
+            }
         });
         card(ui, "Default apps", |ui| {
             ui.label("Web browser: Brave Browser");
@@ -1157,8 +1568,8 @@ impl SettingsApp {
                 }
             });
         });
-        if !self.job_log.is_empty() && self.job_rx.is_none() {
-            ui.label(RichText::new(&self.job_log).color(TEXT_DIM).size(11.5));
+        if self.job_rx.is_none() && !self.job_log.is_empty() {
+            collapsible_output(ui, "time-job", "Show time sync output", &self.job_log);
         }
     }
 
@@ -1240,15 +1651,28 @@ impl SettingsApp {
     fn draw_privacy(&mut self, ui: &mut egui::Ui) {
         section_title(ui, "Privacy & security", "Device permissions and local data");
         card(ui, "Permissions", |ui| {
-            let changed = ui.checkbox(&mut self.camera, "Allow applications to use the camera").changed()
-                | ui.checkbox(&mut self.microphone, "Allow applications to use the microphone").changed()
-                | ui.checkbox(&mut self.location, "Allow applications to use location").changed();
+            let changed = toggle_row(
+                ui,
+                &mut self.camera,
+                "Camera",
+                "Allow applications to use the camera device.",
+            ) | toggle_row(
+                ui,
+                &mut self.microphone,
+                "Microphone",
+                "Allow applications to record audio from the microphone.",
+            ) | toggle_row(
+                ui,
+                &mut self.location,
+                "Location",
+                "Allow applications to read the approximate location.",
+            );
             if changed {
                 self.save_config();
             }
             ui.label(
-                RichText::new(format!("The policy is saved to /etc/infinity/privacy.conf and {}/.config/infinity-desktop/settings.conf.", home_dir().display()))
-                    .size(11.5)
+                RichText::new(format!("Saved to /etc/infinity/privacy.conf and {}/.config/infinity-desktop/settings.conf.", home_dir().display()))
+                    .size(11.0)
                     .color(TEXT_DIM),
             );
         });
@@ -1263,14 +1687,12 @@ impl SettingsApp {
             }
         });
         card(ui, "Firewall", |ui| {
-            ui.label(if self.firewall_on {
-                "Firewall (ufw): active"
-            } else {
-                "Firewall (ufw): inactive"
+            ui.horizontal(|ui| {
+                status_pill(ui, "UFW firewall", self.firewall_on);
+                if button(ui, "Open firewall settings") {
+                    self.section = Section::Firewall;
+                }
             });
-            if button(ui, "Open firewall settings") {
-                self.section = Section::Firewall;
-            }
         });
     }
 
@@ -1278,6 +1700,8 @@ impl SettingsApp {
         section_title(ui, "Firewall & updates", "UFW firewall and Ubuntu 26.04 LTS package updates");
         card(ui, "Firewall (UFW)", |ui| {
             ui.horizontal(|ui| {
+                status_pill(ui, "UFW firewall", self.firewall_on);
+                ui.add_space(6.0);
                 if primary_button(ui, "Enable firewall", !self.busy && !self.firewall_on) {
                     self.start_job("Enabling firewall...", || {
                         cmd_output("/usr/bin/sudo", &["-n", "ufw", "--force", "enable"])
@@ -1292,8 +1716,13 @@ impl SettingsApp {
                     self.refresh_firewall();
                 }
             });
-            ui.add_space(6.0);
-            monospace(ui, &self.firewall_text);
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("UFW blocks unsolicited incoming connections. Rules and status come from the real ufw command.")
+                    .size(11.0)
+                    .color(TEXT_DIM),
+            );
+            collapsible_output(ui, "ufw-status", "Show firewall status output", &self.firewall_text);
         });
         card(ui, "Software updates", |ui| {
             ui.label(format!("APT sources are linked to {} (resolute).", os_pretty_name()));
@@ -1320,16 +1749,16 @@ impl SettingsApp {
                 ui.add_space(4.0);
                 ui.label(RichText::new("Working...").color(ACCENT));
             }
-            if !self.job_log.is_empty() {
-                ui.add_space(6.0);
-                monospace(ui, &self.job_log);
+            if self.job_rx.is_none() && !self.job_log.is_empty() {
+                ui.add_space(4.0);
+                collapsible_output(ui, "apt-output", "Show update command output", &self.job_log);
             }
         });
     }
 
     fn draw_about(&mut self, ui: &mut egui::Ui) {
         section_title(ui, "About Infinity OS", "A real Linux desktop built on Ubuntu 26.04 LTS");
-        card(ui, "Infinity OS 1.0 Beta", |ui| {
+        card(ui, OS_VERSION_NAME, |ui| {
             ui.label("Desktop: Infinity Desktop background + Infinity Panel taskbar (native Rust + egui on Wayland/labwc 0.9)");
             ui.label(format!("Base: {}", os_pretty_name()));
             ui.label(format!("Kernel: {}", read_trim("/proc/sys/kernel/osrelease")));
@@ -1345,25 +1774,23 @@ impl SettingsApp {
         card(ui, "Ubuntu repositories", |ui| {
             let sources = fs::read_to_string("/etc/apt/sources.list.d/ubuntu.sources")
                 .unwrap_or_else(|_| "(sources file missing)".to_string());
-            monospace(ui, &sources);
+            collapsible_output(ui, "apt-sources", "Show APT sources", &sources);
         });
     }
 }
 
-fn monospace(ui: &mut egui::Ui, text: &str) {
-    egui::Frame::none()
-        .fill(Color32::from_rgb(0x0B, 0x0E, 0x15))
-        .rounding(Rounding::same(7.0))
-        .inner_margin(Margin::same(10.0))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add(
-                egui::Label::new(
-                    RichText::new(text).monospace().size(11.5).color(TEXT),
-                )
-                .wrap(),
-            );
-        });
+/// A slider that reports a completed change only when the handle is released
+/// (or changed without dragging, for example with the keyboard or a click on
+/// the track). While the handle is dragged no save is requested, so
+/// settings.conf is not rewritten on every drag step.
+fn slider_save_on_release(
+    ui: &mut egui::Ui,
+    value: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+    suffix: &str,
+) -> bool {
+    let response = ui.add(egui::Slider::new(value, range).suffix(suffix));
+    response.drag_stopped() || (response.changed() && !response.dragged())
 }
 
 /// Add or replace the <libinput> block in labwc rc.xml.

@@ -12,7 +12,7 @@
 //!   --quick       Quick settings (Wi-Fi, battery, display, power)
 //!   --network     Network & Wi-Fi panel (scan, connect, disconnect)
 //!   --windowmenu  Per-window menu (switch, minimize, maximize, close)
-//!   --toast       Small notification window
+//!   --toast       Small notification window (also fed by `infinity-notify`)
 //!   --drives      "This PC": disks and partitions with mount/unmount/open
 #![allow(float_literal_f32_fallback)]
 
@@ -31,6 +31,7 @@ use infinity_desktop::apps::{
 };
 use infinity_desktop::icons::{IconKind, IconSet};
 use infinity_desktop::network::{self, NetworkSnapshot, WifiNetwork};
+use infinity_desktop::notify::{self, NotificationRecord};
 use infinity_desktop::system::{self, DesktopPrefs};
 use infinity_desktop::theme;
 use infinity_desktop::windows::{WindowCmd, WindowList, WindowInfo};
@@ -578,6 +579,11 @@ impl TaskbarApp {
 
 impl eframe::App for TaskbarApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // The taskbar is a permanent shell window: never close it because a
+        // maximized/fullscreen app took focus or a close request arrived.
+        if ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         if let Some(list) = &self.window_list {
             if let Ok(guard) = list.list.lock() {
                 if *guard != self.windows {
@@ -651,6 +657,7 @@ impl eframe::App for StartApp {
         let mut launch: Option<AppId> = None;
         let mut do_power_off = false;
         let mut do_restart = false;
+        let mut do_lock = false;
         let start_px = (44.0 * ctx.pixels_per_point()).round().max(16.0) as u32;
         let icons_tex: Vec<(AppId, Option<egui::TextureHandle>)> = APPS
             .iter()
@@ -766,6 +773,15 @@ impl eframe::App for StartApp {
                     {
                         do_restart = true;
                     }
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Lock").size(12.5))
+                                .fill(theme::ELEVATED),
+                        )
+                        .clicked()
+                    {
+                        do_lock = true;
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
                             RichText::new("∞ Infinity OS 1.0 Beta")
@@ -790,6 +806,10 @@ impl eframe::App for StartApp {
         if do_restart {
             apps::restart();
         }
+        if do_lock {
+            apps::lock_screen();
+            close_self(ctx);
+        }
     }
 }
 
@@ -809,6 +829,7 @@ struct QuickApp {
     battery: Option<u32>,
     battery_status: String,
     battery_detail: String,
+    notifications: Vec<NotificationRecord>,
     prefs: DesktopPrefs,
     last_tick: u64,
     close: PopupClose,
@@ -836,6 +857,7 @@ impl QuickApp {
             battery_detail: battery
                 .map(|b| b.detail)
                 .unwrap_or_else(|| "Running on AC power".to_string()),
+            notifications: notify::recent(3),
             prefs,
             last_tick: 0,
             close: PopupClose::new(),
@@ -889,6 +911,7 @@ impl eframe::App for QuickApp {
             let (clock, date) = system::clock_strings(&self.prefs);
             self.clock = clock;
             self.date = date;
+            self.notifications = notify::recent(3);
             if let Some(info) = system::battery_info() {
                 self.battery = info.percent;
                 self.battery_status = info.status;
@@ -909,6 +932,9 @@ impl eframe::App for QuickApp {
         let mut take_screenshot = false;
         let mut do_power_off = false;
         let mut do_restart = false;
+        let mut do_lock = false;
+        let mut clear_notifications = false;
+        let notifications = self.notifications.clone();
         let snapshot = self.net.clone();
         let battery_text = match self.battery {
             Some(p) => format!("{p}% · {}", self.battery_status),
@@ -993,6 +1019,37 @@ impl eframe::App for QuickApp {
                     });
                 });
                 ui.add_space(8.0);
+
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Notifications").size(11.0).color(theme::TEXT_DIM).strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !notifications.is_empty() && ui.small_button("Clear").clicked() {
+                            clear_notifications = true;
+                        }
+                    });
+                });
+                if notifications.is_empty() {
+                    ui.label(RichText::new("No notifications").size(11.0).color(theme::TEXT_DIM));
+                } else {
+                    for n in &notifications {
+                        let title = if n.app_name.is_empty() {
+                            n.summary.clone()
+                        } else if n.summary.is_empty() {
+                            n.app_name.clone()
+                        } else {
+                            format!("{} · {}", n.app_name, n.summary)
+                        };
+                        ui.label(RichText::new(notify::truncate(&title, 42)).size(12.0));
+                        if !n.body.is_empty() {
+                            ui.label(
+                                RichText::new(notify::truncate(&n.body, 64))
+                                    .size(10.5)
+                                    .color(theme::TEXT_DIM),
+                            );
+                        }
+                    }
+                }
+                ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(6.0);
 
@@ -1030,12 +1087,25 @@ impl eframe::App for QuickApp {
                     {
                         do_restart = true;
                     }
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Lock").size(12.0))
+                                .fill(theme::ELEVATED),
+                        )
+                        .clicked()
+                    {
+                        do_lock = true;
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(RichText::new("Infinity OS").color(accent).size(11.0));
                     });
                 });
             });
 
+        if clear_notifications {
+            notify::clear();
+            self.notifications.clear();
+        }
         if open_network {
             apps::open_popup("network", &["--network"]);
             close_self(ctx);
@@ -1068,6 +1138,10 @@ impl eframe::App for QuickApp {
         }
         if do_restart {
             apps::restart();
+        }
+        if do_lock {
+            apps::lock_screen();
+            close_self(ctx);
         }
     }
 }
@@ -1963,13 +2037,17 @@ fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mode = args.first().map(String::as_str).unwrap_or("");
     match mode {
-        "" => run_window(
-            "Infinity Taskbar",
-            "infinity-taskbar",
-            [1366.0, TASKBAR_H],
-            None,
-            TaskbarApp::new,
-        ),
+        "" => {
+            let res = run_window(
+                "Infinity Taskbar",
+                "infinity-taskbar",
+                [1366.0, TASKBAR_H],
+                None,
+                TaskbarApp::new,
+            );
+            eprintln!("infinity-panel: taskbar exited: {res:?}");
+            res
+        }
         "--start" => run_window(
             "Start",
             "infinity-start",
@@ -1980,7 +2058,7 @@ fn main() -> eframe::Result<()> {
         "--quick" => run_window(
             "Quick settings",
             "infinity-quick",
-            [344.0, 448.0],
+            [344.0, 570.0],
             Some("quick"),
             QuickApp::new,
         ),

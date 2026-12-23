@@ -86,11 +86,11 @@ jobs:
       - name: Build the Rust userland
         run: cargo build --workspace --release --manifest-path rust-os/Cargo.toml
 
-      - name: Fetch upstream apps (Infinity Task Manager, Infinity File Manager, Brave)
+      - name: Fetch upstream apps (Infinity Task Manager, Infinity File Manager, Notepad, Brave)
         run: bash rust-os/scripts/fetch-upstream-apps.sh
         env:
           APPS_DIR: ${{ github.workspace }}/build/apps
-        continue-on-error: true
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build the live ISO
         env:

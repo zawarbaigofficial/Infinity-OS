@@ -459,10 +459,21 @@ impl InfinityTerminal {
                                     if selected { 255 } else { 90 },
                                 ),
                             );
-                            let max_chars = (((tab_w - 38.0) / 7.2).floor() as usize).max(3);
+                            // Colored status dot: green for the active tab,
+                            // dim cyan for the others (vector, no glyph).
+                            header_painter.circle_filled(
+                                Pos2::new(tab_rect.left() + 18.5, tab_rect.center().y),
+                                2.6,
+                                if selected {
+                                    theme::ACCENT_CYAN
+                                } else {
+                                    Color32::from_rgb(0x4A, 0xDE, 0x80)
+                                },
+                            );
+                            let max_chars = (((tab_w - 44.0) / 7.2).floor() as usize).max(3);
                             let label: String = tab.title.chars().take(max_chars).collect();
                             header_painter.text(
-                                Pos2::new(tab_rect.left() + 20.0, tab_rect.center().y),
+                                Pos2::new(tab_rect.left() + 25.0, tab_rect.center().y),
                                 Align2::LEFT_CENTER,
                                 label,
                                 FontId::proportional(12.5),
@@ -643,36 +654,77 @@ impl InfinityTerminal {
                             egui::Sense::click(),
                         );
 
-                        let draw_action = |rect: Rect, label: &str, hovered: bool, active_btn: bool, enabled: bool| {
-                            let fill = if hovered && enabled {
-                                theme::ELEVATED
-                            } else if active_btn {
+                        let draw_action = |rect: Rect,
+                                           label: &str,
+                                           hovered: bool,
+                                           active_btn: bool,
+                                           enabled: bool,
+                                           badge: Color32| {
+                            let fill = if (hovered && enabled) || active_btn {
                                 theme::ELEVATED
                             } else {
                                 Color32::TRANSPARENT
                             };
                             if fill != Color32::TRANSPARENT {
                                 tp.rect_filled(rect, Rounding::same(6.0), fill);
+                                tp.rect_stroke(
+                                    rect,
+                                    Rounding::same(6.0),
+                                    Stroke::new(1.0, theme::BORDER_STRONG),
+                                );
                             }
                             let color = if enabled { theme::TEXT } else { theme::TEXT_DIM };
+                            // Colored indicator badge on the left of every action.
+                            let badge_color = if enabled {
+                                badge
+                            } else {
+                                Color32::from_rgb(0x4A, 0x52, 0x66)
+                            };
+                            tp.circle_filled(
+                                Pos2::new(rect.left() + 12.0, rect.center().y),
+                                3.2,
+                                badge_color,
+                            );
                             tp.text(
-                                rect.center(),
-                                Align2::CENTER_CENTER,
+                                Pos2::new(rect.left() + 21.0, rect.center().y),
+                                Align2::LEFT_CENTER,
                                 label,
                                 FontId::proportional(12.5),
                                 color,
                             );
                         };
-                        draw_action(split_rect, "Split", split_resp.hovered(), false, false);
+                        draw_action(
+                            split_rect,
+                            "Split",
+                            split_resp.hovered(),
+                            false,
+                            false,
+                            Color32::from_rgb(0xA7, 0x7B, 0xFF),
+                        );
                         draw_action(
                             settings_rect,
                             "Settings",
                             settings_resp.hovered(),
                             settings_open,
                             true,
+                            theme::ACCENT_CYAN,
                         );
-                        draw_action(copy_rect, "Copy", copy_resp.hovered(), false, true);
-                        draw_action(paste_rect, "Paste", paste_resp.hovered(), false, true);
+                        draw_action(
+                            copy_rect,
+                            "Copy",
+                            copy_resp.hovered(),
+                            false,
+                            true,
+                            theme::ACCENT_BLUE,
+                        );
+                        draw_action(
+                            paste_rect,
+                            "Paste",
+                            paste_resp.hovered(),
+                            false,
+                            true,
+                            Color32::from_rgb(0x4A, 0xDE, 0x80),
+                        );
 
                         if copy_resp.clicked() {
                             copied = true;
@@ -773,10 +825,10 @@ impl InfinityTerminal {
                             );
                             let lines = [
                                 "Shell: $SHELL (fallback /bin/bash)",
-                                "TERM=xterm-256color  •  Font: 14 px",
+                                "TERM=xterm-256color  |  Font: 14 px",
                                 "New tab: Ctrl+Shift+T",
                                 "Close tab: Ctrl+Shift+W",
-                                "Copy: Ctrl+Shift+C  •  Paste: Ctrl+Shift+V",
+                                "Copy: Ctrl+Shift+C  |  Paste: Ctrl+Shift+V",
                                 "Select text with the mouse to copy lines.",
                             ];
                             for (i, line) in lines.iter().enumerate() {

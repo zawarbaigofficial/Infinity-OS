@@ -112,6 +112,7 @@
     <keybind key="A-S-Tab"><action name="PreviousWindow" /></keybind>
     <keybind key="A-F4"><action name="Close" /></keybind>
     <keybind key="W-h"><action name="Iconify" /></keybind>
+    <keybind key="W-l"><action name="Execute" command="infinity-lock" /></keybind>
     <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
     <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
     <keybind key="W-Up"><action name="SnapToEdge" direction="up" /></keybind>
@@ -211,6 +212,17 @@
       <fixedPosition>yes</fixedPosition>
       <action name="MoveTo" x="@X_TOAST@" y="@Y_TOAST@" />
       <action name="ResizeTo" width="360" height="54" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+
+    <!-- PolicyKit authentication dialog: centred above apps, always on top. -->
+    <windowRule identifier="infinity-polkit-agent">
+      <serverDecoration>yes</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="@X_POLKIT@" y="@Y_POLKIT@" />
+      <action name="ResizeTo" width="@POLKIT_W@" height="@POLKIT_H@" />
       <action name="ToggleAlwaysOnTop" />
     </windowRule>
 

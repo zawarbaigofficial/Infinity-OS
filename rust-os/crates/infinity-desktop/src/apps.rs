@@ -200,7 +200,7 @@ pub fn launch_settings_page(page: &str) -> bool {
 }
 
 /// Directory used for popup pid files.
-fn runtime_dir() -> String {
+pub fn runtime_dir() -> String {
     std::env::var("XDG_RUNTIME_DIR")
         .ok()
         .filter(|d| !d.is_empty())
@@ -337,6 +337,12 @@ pub fn power_off() {
 pub fn restart() {
     crate::log("restart requested");
     run_power("reboot");
+}
+
+/// Lock the session with the Wayland lock screen (`infinity-lock`).
+pub fn lock_screen() -> bool {
+    let mut c = Command::new("infinity-lock");
+    spawn_detached(&mut c, "Lock screen")
 }
 
 fn run_power(mode: &str) {

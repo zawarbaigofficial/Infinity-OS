@@ -21,6 +21,28 @@ APPS_DIR="${APPS_DIR:-${ROOT_DIR}/build/apps}"
 
 log() { printf '[apps] %s\n' "$*"; }
 
+# GitHub API GET with optional token auth (avoids shared-runner rate limits).
+github_api_get() {
+  local url="$1"
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 \
+      -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+      -H "Accept: application/vnd.github+json" "${url}"
+  else
+    curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 "${url}"
+  fi
+}
+
+# The tag of the latest GitHub release of a repository (for the direct asset
+# fallback when the API is rate limited). Prints an empty string on failure.
+latest_release_tag() {
+  local repo="$1" effective
+  effective="$(curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 \
+    -o /dev/null -w '%{url_effective}' \
+    "https://github.com/${repo}/releases/latest" 2>/dev/null || true)"
+  printf '%s\n' "${effective##*/}"
+}
+
 # Verify a downloaded file against an expected SHA-256 hex digest when the
 # source publishes one (GitHub asset digest / Brave package index). A
 # mismatch means the download is corrupt or tampered with: refuse it.
@@ -42,13 +64,13 @@ verify_sha256() {
 fetch_infinity_task_manager() {
   local dest="${APPS_DIR}/infinity-task-manager"
   local repo="https://github.com/zawarbaigofficial/Infinity-Task-Manager"
-  if [ -x "${dest}/AppRun" ] && [ -d "${dest}/usr" ]; then
+  if [ -x "${dest}/AppRun" ] || [ -x "${dest}/usr/bin/infinity-task-manager" ]; then
     log "Infinity Task Manager already present"
     return 0
   fi
 
   local release tag url digest
-  release="$(curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 \
+  release="$(github_api_get \
     "https://api.github.com/repos/zawarbaigofficial/Infinity-Task-Manager/releases/latest" || true)"
   tag="$(printf '%s\n' "${release}" |
     python3 -c 'import json,sys
@@ -70,6 +92,12 @@ try:
     if n.lower().endswith(".appimage") and "x86_64" in n.lower():
       print(a.get("digest","") or ""); break
 except Exception: pass' || true)"
+  if [ -z "${url}" ]; then
+    # API rate limit or outage: use the rolling latest-release asset URL.
+    url="https://github.com/zawarbaigofficial/Infinity-Task-Manager/releases/latest/download/Infinity-Task-Manager-x86_64.AppImage"
+    [ -n "${tag}" ] || tag="$(latest_release_tag zawarbaigofficial/Infinity-Task-Manager)"
+    digest=""
+  fi
   case "${url}" in
     https://github.com/zawarbaigofficial/Infinity-Task-Manager/releases/download/*) ;;
     *)
@@ -98,7 +126,9 @@ except Exception: pass' || true)"
     return 0
   fi
 
-  if [ -d "${work}/squashfs-root/usr" ]; then
+  # Two layouts exist: the older one has squashfs-root/usr, the newer
+  # sharun-based AppDir keeps bin/, lib/ and AppRun at the root.
+  if [ -d "${work}/squashfs-root/usr" ] || [ -x "${work}/squashfs-root/AppRun" ]; then
     mkdir -p "${dest}"
     cp -aL "${work}/squashfs-root/." "${dest}/"
     chmod 0755 "${dest}/AppRun" 2>/dev/null || true
@@ -229,7 +259,7 @@ fetch_infinity_notepad() {
   fi
 
   local release tag url digest
-  release="$(curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 \
+  release="$(github_api_get \
     "https://api.github.com/repos/zawarbaigofficial/InfinityNotepad/releases/latest" || true)"
   tag="$(printf '%s\n' "${release}" |
     python3 -c 'import json,sys
@@ -251,6 +281,12 @@ try:
     if n.endswith(".tar.gz") and ("x64" in n or "amd64" in n):
       print(a.get("digest","") or ""); break
 except Exception: pass' || true)"
+  if [ -z "${url}" ]; then
+    # API rate limit or outage: use the rolling latest-release asset URL.
+    url="https://github.com/zawarbaigofficial/InfinityNotepad/releases/latest/download/InfinityNotepad-linux-x64.tar.gz"
+    [ -n "${tag}" ] || tag="$(latest_release_tag zawarbaigofficial/InfinityNotepad)"
+    digest=""
+  fi
   case "${url}" in
     https://github.com/zawarbaigofficial/InfinityNotepad/releases/download/*) ;;
     *)
@@ -323,4 +359,16 @@ fetch_infinity_file_manager
 fetch_brave
 fetch_infinity_notepad
 fetch_zorin_themes
+
+missing=()
+[ -x "${APPS_DIR}/infinity-task-manager/AppRun" ] || \
+  [ -x "${APPS_DIR}/infinity-task-manager/usr/bin/infinity-task-manager" ] || \
+  missing+=(infinity-task-manager)
+[ -x "${APPS_DIR}/infinity-file-manager/infinity-file-manager" ] || missing+=(infinity-file-manager)
+[ -x "${APPS_DIR}/infinity-notepad/infinity-notepad" ] || missing+=(infinity-notepad)
+[ -x "${APPS_DIR}/brave/opt/brave.com/brave/brave" ] || missing+=(brave)
+if [ "${#missing[@]}" -gt 0 ]; then
+  log "ERROR: required upstream apps are missing: ${missing[*]}"
+  exit 1
+fi
 log "done"

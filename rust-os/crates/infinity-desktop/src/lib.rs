@@ -12,6 +12,7 @@
 pub mod apps;
 pub mod icons;
 pub mod network;
+pub mod notify;
 pub mod system;
 pub mod terminal;
 pub mod theme;

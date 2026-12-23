@@ -20,11 +20,24 @@ path = "src/bin/infinity-terminal.rs"
 name = "infinity-panel"
 path = "src/bin/infinity-panel.rs"
 
+[[bin]]
+name = "infinity-notify"
+path = "src/bin/infinity-notify.rs"
+
+[[bin]]
+name = "infinity-lock"
+path = "src/bin/infinity-lock.rs"
+
 [dependencies]
+ab_glyph = "0.2"
 eframe = "0.29"
+futures-lite = "2"
 egui_extras = { version = "0.29", features = ["image"] }
 egui_term = { path = "../egui_term" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libc = "0.2"
+tiny-skia = "0.11"
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+zbus = "4.4"

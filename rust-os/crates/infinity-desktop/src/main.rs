@@ -87,11 +87,13 @@ struct Grid {
 
 impl Grid {
     fn new(screen: Rect, count: usize) -> Self {
-        let left = screen.left() + 14.0;
-        let top = screen.top() + 16.0;
-        let cell_w = 104.0;
-        let cell_h = 100.0;
-        let avail_h = (screen.height() - TASKBAR_H - 16.0 - 10.0).max(cell_h);
+        // Leave a small margin on every side and keep the last icon row clear
+        // of the taskbar strip so labels are never clipped at the bottom.
+        let left = screen.left() + 18.0;
+        let top = screen.top() + 20.0;
+        let cell_w = 112.0;
+        let cell_h = 108.0;
+        let avail_h = (screen.height() - TASKBAR_H - 20.0 - 24.0).max(cell_h);
         let rows = ((avail_h / cell_h).floor() as usize).max(1);
         let cols = ((count + rows - 1) / rows).max(1);
         Self {

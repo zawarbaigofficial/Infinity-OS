@@ -43,6 +43,14 @@ log() {
   echo "infinity-session: $*" >> /dev/ttyS0 2>/dev/null || true
 }
 
+# No init system applies these: block symlink, hardlink and file planting
+# attacks in /tmp and hide kernel addresses from normal users.
+for kv in fs/protected_symlinks=1 fs/protected_hardlinks=1 \
+          fs/protected_fifos=2 fs/protected_regular=2 fs/suid_dumpable=0 \
+          kernel/kptr_restrict=1; do
+  echo "${kv#*=}" > "/proc/sys/${kv%=*}" 2>/dev/null || true
+done
+
 # Apply the configured hostname (installer choice, default Infinitylinux on
 # the live image) instead of overwriting it on every boot.
 HOSTNAME_VAL="$(head -n1 /etc/hostname 2>/dev/null | tr -d ' \n\r')"
@@ -142,7 +150,7 @@ prepare_labwc_config() {
   X_START=$(( (SCREEN_W - START_W) / 2 ))
   Y_START=$(( Y_TASKBAR - 12 - START_H ))
   QUICK_W=344
-  QUICK_H=448
+  QUICK_H=570
   X_QUICK=$(( SCREEN_W - QUICK_W - 14 ))
   Y_QUICK=$(( Y_TASKBAR - 12 - QUICK_H ))
   NETWORK_W=356
@@ -152,13 +160,19 @@ prepare_labwc_config() {
   Y_WINDOWMENU=$(( Y_TASKBAR - 170 ))
   X_TOAST=$(( SCREEN_W - 360 - 14 ))
   Y_TOAST=$(( Y_TASKBAR - 10 - 54 ))
-  X_DRIVES=$(( (SCREEN_W - 440) / 2 ))
+    X_DRIVES=$(( (SCREEN_W - 440) / 2 ))
   Y_DRIVES=$(( Y_TASKBAR - 12 - 380 ))
+  POLKIT_W=460
+  POLKIT_H=420
+  X_POLKIT=$(( (SCREEN_W - POLKIT_W) / 2 ))
+  Y_POLKIT=$(( (SCREEN_H - TASKBAR_H - POLKIT_H) / 2 ))
   # Keep popups on screen on small displays.
   [ "$Y_START" -lt 0 ] && Y_START=0
   [ "$Y_QUICK" -lt 0 ] && Y_QUICK=0
   [ "$Y_NETWORK" -lt 0 ] && Y_NETWORK=0
   [ "$Y_DRIVES" -lt 0 ] && Y_DRIVES=0
+  [ "$Y_POLKIT" -lt 0 ] && Y_POLKIT=0
+  [ "$X_POLKIT" -lt 0 ] && X_POLKIT=0
   [ "$X_QUICK" -lt 0 ] && X_QUICK=0
   [ "$X_NETWORK" -lt 0 ] && X_NETWORK=0
   [ "$X_TOAST" -lt 0 ] && X_TOAST=0
@@ -182,6 +196,8 @@ prepare_labwc_config() {
     -e "s/@Y_WINDOWMENU@/${Y_WINDOWMENU}/g" \
     -e "s/@X_TOAST@/${X_TOAST}/g" -e "s/@Y_TOAST@/${Y_TOAST}/g" \
     -e "s/@X_DRIVES@/${X_DRIVES}/g" -e "s/@Y_DRIVES@/${Y_DRIVES}/g" \
+    -e "s/@X_POLKIT@/${X_POLKIT}/g" -e "s/@Y_POLKIT@/${Y_POLKIT}/g" \
+    -e "s/@POLKIT_W@/${POLKIT_W}/g" -e "s/@POLKIT_H@/${POLKIT_H}/g" \
     "$template" > "${labwc_dir}/rc.xml.tmp" && mv "${labwc_dir}/rc.xml.tmp" "${labwc_dir}/rc.xml"
   if [ "$DESKTOP_UID" != 0 ]; then
     chown -R "$DESKTOP_UID:$DESKTOP_GID" "${DESKTOP_HOME}/.config" 2>/dev/null || true
@@ -234,6 +250,27 @@ if [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
   log "session bus ready (${DBUS_SESSION_BUS_ADDRESS})"
 else
   log "warning: session bus socket missing: $(cat /tmp/session-dbus.log 2>/dev/null | tr '\n' ' ')"
+fi
+
+# Notification daemon: serves org.freedesktop.Notifications on the session
+# bus and forwards requests to infinity-panel (toast + quick settings
+# history). Runs as the desktop user; internal panel notifications still work
+# if it cannot start.
+if [ -S "${XDG_RUNTIME_DIR}/bus" ] && command -v infinity-notify >/dev/null 2>&1; then
+  start_compositor_cmd infinity-notify >/tmp/infinity-notify.log 2>&1 < /dev/null &
+  log "notification daemon started (infinity-notify)"
+else
+  log "warning: notification daemon not started (session bus or binary missing)"
+fi
+
+# Power & idle daemon: battery via UPower/sysfs, lid policy and Wayland idle
+# timers (ext-idle-notify-v1). Runs as the desktop user; it attaches to the
+# labwc Wayland socket as soon as the compositor creates it.
+if [ -S "${XDG_RUNTIME_DIR}/bus" ] && command -v infinity-powerd >/dev/null 2>&1; then
+  start_compositor_cmd infinity-powerd >/tmp/infinity-powerd.log 2>&1 < /dev/null &
+  log "power daemon started (infinity-powerd)"
+else
+  log "warning: power daemon not started (session bus or binary missing)"
 fi
 
 # udev: libinput (labwc input) and DRM only list devices when the udev
@@ -339,6 +376,16 @@ for pk in /usr/lib/polkit-1/polkitd /usr/libexec/polkitd; do
     break
   fi
 done
+# Polkit authentication agent: shows the Infinity authentication dialog when
+# polkitd asks the desktop user to authenticate (GNOME Software, udisks2,
+# administrative actions). Runs as the desktop user; it serves its agent
+# object on the system bus and starts the egui dialog only when needed.
+if [ -S /run/dbus/system_bus_socket ] && [ -S "${XDG_RUNTIME_DIR}/bus" ] && command -v infinity-polkit-agent >/dev/null 2>&1; then
+  start_compositor_cmd infinity-polkit-agent >/tmp/infinity-polkit-agent.log 2>&1 < /dev/null &
+  log "polkit authentication agent started (infinity-polkit-agent)"
+else
+  log "warning: polkit authentication agent not started (system bus, session bus or binary missing)"
+fi
 for pk in /usr/libexec/packagekitd /usr/lib/packagekit/packagekitd /usr/lib/packagekit-daemon; do
   if [ -x "$pk" ]; then
     "$pk" >/tmp/packagekitd.log 2>&1 &
@@ -478,10 +525,67 @@ else
   fi
 fi
 
+# Find the Wayland socket labwc created. Only the watchdog child gets
+# WAYLAND_DISPLAY in its environment; this session script never exports it.
+wayland_socket_name() {
+  for sock in "${XDG_RUNTIME_DIR}"/wayland-*; do
+    [ -S "$sock" ] || continue
+    echo "${sock##*/}"
+    return 0
+  done
+  return 1
+}
+
+# Taskbar watchdog: keep exactly one infinity-panel running. If it crashes
+# or exits, log the exit status to /tmp/infinity-desktop.log and start it
+# again as the desktop user. It stops when labwc is gone, so a compositor
+# restart or shutdown never leaves a stray taskbar or popup behind.
+# True when the taskbar window itself runs (argv has no --popup option).
+# Popup windows are also named infinity-panel, so pgrep alone is not enough.
+taskbar_running() {
+  for pid in $(pgrep -x infinity-panel 2>/dev/null); do
+    first_arg="$(tr '\0' '\n' < "/proc/${pid}/cmdline" 2>/dev/null | sed -n '2p')"
+    [ -z "$first_arg" ] && return 0
+  done
+  return 1
+}
+
+panel_watchdog() {
+  wl_sock="${1:-}"
+  while pgrep -x labwc >/dev/null 2>&1; do
+    if taskbar_running; then
+      sleep 1
+      continue
+    fi
+    # Safe fallback: when the socket was not ready yet, find it here and
+    # start the taskbar once. taskbar_running above prevents a second copy.
+    if [ -z "$wl_sock" ]; then
+      wl_sock="$(wayland_socket_name)" || {
+        wl_sock=""
+        sleep 0.5
+        continue
+      }
+    fi
+    log "panel watchdog: starting infinity-panel (${wl_sock})"
+    start_compositor_cmd env "WAYLAND_DISPLAY=${wl_sock}" infinity-panel \
+      >>/tmp/infinity-desktop.log 2>&1 < /dev/null &
+    panel_pid=$!
+    wait "$panel_pid"
+    panel_rc=$?
+    # clear popup pid files so a stale popup never blocks a new taskbar
+    rm -f "${XDG_RUNTIME_DIR}"/infinity-panel-*.pid 2>/dev/null || true
+    log "panel watchdog: infinity-panel exited with status ${panel_rc}; restarting in 1 s"
+    wl_sock=""
+    sleep 1
+  done
+  log "panel watchdog: labwc is gone, stopping"
+}
+
 # Stop every Infinity desktop process (background, taskbar, popup windows).
 stop_desktop() {
   pkill -x infinity-panel 2>/dev/null || true
   pkill -x infinity-desktop 2>/dev/null || true
+  pkill -x infinity-lock 2>/dev/null || true
   rm -f "${XDG_RUNTIME_DIR}"/infinity-panel-*.pid 2>/dev/null || true
 }
 
@@ -507,8 +611,29 @@ run_compositor() {
     if kill -0 "$pid" 2>/dev/null; then
       log "${name} desktop is running (pid ${pid})"
     fi
+    watchdog_pid=""
+    if [ "$name" = "labwc" ]; then
+      wl_sock=""
+      i=0
+      while [ "$i" -lt 40 ]; do
+        wl_sock="$(wayland_socket_name)" && break
+        wl_sock=""
+        i=$((i + 1))
+        sleep 0.1
+      done
+      if [ -z "$wl_sock" ]; then
+        log "warning: labwc Wayland socket not found yet; panel watchdog will wait for it"
+      fi
+      # Always start the watchdog: with an empty socket name it waits for
+      # the socket and then starts the taskbar exactly once.
+      panel_watchdog "$wl_sock" &
+      watchdog_pid=$!
+    fi
     wait "$pid"
     rc=$?
+    if [ -n "$watchdog_pid" ]; then
+      kill "$watchdog_pid" 2>/dev/null || true
+    fi
     elapsed=$(( $(date +%s) - started ))
     while IFS= read -r line; do log "${name}: $line"; done < "$logfile"
     if [ "$elapsed" -lt 15 ]; then
