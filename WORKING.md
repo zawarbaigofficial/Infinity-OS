@@ -115,6 +115,15 @@ Rules:
 
 ## Work log
 
+### 2026-12-23 — Workflow apt step: non-interactive and time-limited
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (this commit)
+- **Changed:** CI run 52 stayed in “Install build tools and the desktop runtime” for 50 minutes. The workflow apt commands now run with `DEBIAN_FRONTEND=noninteractive` and a per-command `timeout` (`add-apt-repository` 180 s, `apt-get update` 240 s, each package install 300 s) so a debconf prompt or stalled package download cannot block the whole ISO job.
+- **Files:** `.github/workflows/build-live-iso.yml`, `WORKING.md`.
+- **Checked:** YAML parse and `git diff` review (exit 0); the new run will confirm the workflow.
+- **Not checked:** The GitHub Actions run itself is not complete yet.
+- **Next:** Watch the new run, then check the QEMU boot and the replaced `v1.0.0-beta` release.
+
 ### 2026-12-23 — Fix missing Notepad/Task Manager, fonts, taskbar fallback; push Phase F
 - **Agent:** Buffy (Freebuff)
 - **Commit:** `pending` (this commit; pushed with Phase F at the user's request)

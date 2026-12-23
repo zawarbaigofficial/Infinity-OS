@@ -36,11 +36,13 @@ jobs:
 
       - name: Install build tools and the desktop runtime
         run: |
+          # Non-interactive apt: no debconf prompts can block the runner.
+          export DEBIAN_FRONTEND=noninteractive
           # Keep services (notably NetworkManager) from starting on the runner.
           printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null
           sudo chmod +x /usr/sbin/policy-rc.d
-          sudo add-apt-repository -y universe || true
-          sudo apt-get update
+          timeout 180 sudo env DEBIAN_FRONTEND=noninteractive add-apt-repository -y universe || true
+          timeout 240 sudo env DEBIAN_FRONTEND=noninteractive apt-get update || echo "::warning::apt-get update failed or timed out"
           # Install one by one: a name that a runner does not know must not stop
           # the whole build. The Ubuntu 26.04 LTS runtime packages (NetworkManager,
           # wpa_supplicant, sudo, ufw, grim, XWayland) are installed inside the
@@ -62,8 +64,9 @@ jobs:
             libgl1-mesa-dri libegl1 libgles2 libgbm1 libwayland-egl1 \
             libgtk-3-0t64 \
             fonts-dejavu-core qemu-system-x86 ovmf; do
-            sudo apt-get install -y --no-install-recommends "$pkg" \
-              || echo "::warning::package $pkg is not available"
+            timeout 300 sudo env DEBIAN_FRONTEND=noninteractive \
+              apt-get install -y --no-install-recommends "$pkg" \
+              || echo "::warning::package $pkg is not available or timed out"
           done
           for tool in labwc cage seatd dbus-daemon nmcli NetworkManager; do
             command -v "$tool" >/dev/null || echo "::warning::tool $tool is missing"
