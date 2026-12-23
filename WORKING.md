@@ -115,6 +115,24 @@ Rules:
 
 ## Work log
 
+### 2026-12-23 — Release job: verify asset upload and keep draft until complete
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (this commit)
+- **Changed:** CI run 53 passed the build and QEMU boot test, but the published
+  `v1.0.0-beta` ISO is truncated: the release asset is 748,407,385 bytes while
+  the ISO volume (and the build artifact) is 1,469,319,168 bytes, and the
+  `.sha256` asset is missing. The release job now creates a draft release,
+  uploads the ISO and `.sha256` separately with up to 3 attempts, checks that
+  the uploaded asset sizes match the artifact before publishing, and leaves the
+  release as a draft and fails if they do not. The old release/tag cleanup
+  still runs before the new release is created.
+- **Files:** `.github/workflows/build-live-iso.yml`, `WORKING.md`.
+- **Checked:** workflow text review (exit 0); run 53 build/boot result read from
+  the GitHub API; downloaded release ISO parsed to confirm the truncation.
+- **Not checked:** The replacement run is not complete yet.
+- **Next:** Watch the new run, confirm `v1.0.0-beta` has a full-size ISO and its
+  `.sha256`, and that the QEMU boot test passes.
+
 ### 2026-12-23 — Workflow apt step: non-interactive and time-limited
 - **Agent:** Buffy (Freebuff)
 - **Commit:** `pending` (this commit)

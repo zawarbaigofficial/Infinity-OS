@@ -280,9 +280,46 @@ jobs:
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release delete "${TAG}" --yes --cleanup-tag || true
           fi
-          flags=(--title "${NAME}" --notes-file "${NOTES}" --target main)
+          iso_file="$(ls -1 release-assets/infinity-os-*-x86_64-live.iso | head -n1)"
+          sha_file="${iso_file}.sha256"
+          test -f "${iso_file}" || { echo "::error::ISO missing from artifact"; exit 1; }
+          test -f "${sha_file}" || { echo "::error::ISO checksum missing from artifact"; exit 1; }
+          iso_name="$(basename "${iso_file}")"
+          sha_name="$(basename "${sha_file}")"
+          expected_iso="$(stat -c %s "${iso_file}")"
+          expected_sha="$(stat -c %s "${sha_file}")"
+          flags=(--title "${NAME}" --notes-file "${NOTES}" --target main --draft)
           if [ "${PRERELEASE}" = "true" ]; then
             flags+=(--prerelease)
           fi
-          gh release create "${TAG}" release-assets/* "${flags[@]}"
+          # Keep the release as a draft until every asset is uploaded and its
+          # size matches the file from the build artifact. A silently
+          # truncated upload (or a missing .sha256) must not be published.
+          gh release create "${TAG}" "${flags[@]}"
+          uploaded=false
+          for attempt in 1 2 3; do
+            gh release upload "${TAG}" "${iso_file}" --clobber
+            gh release upload "${TAG}" "${sha_file}" --clobber
+            got_iso="$(gh release view "${TAG}" --json assets \
+              --jq ".assets[] | select(.name == \"${iso_name}\") | .size" | head -n1 || true)"
+            got_sha="$(gh release view "${TAG}" --json assets \
+              --jq ".assets[] | select(.name == \"${sha_name}\") | .size" | head -n1 || true)"
+            echo "attempt ${attempt}: iso=${got_iso:-missing}/${expected_iso} sha256=${got_sha:-missing}/${expected_sha}"
+            if [ "${got_iso}" = "${expected_iso}" ] && [ "${got_sha}" = "${expected_sha}" ]; then
+              uploaded=true
+              break
+            fi
+            if [ -n "${got_iso}" ] && [ "${got_iso}" != "${expected_iso}" ]; then
+              gh release delete-asset "${TAG}" "${iso_name}" --yes || true
+            fi
+            if [ -n "${got_sha}" ] && [ "${got_sha}" != "${expected_sha}" ]; then
+              gh release delete-asset "${TAG}" "${sha_name}" --yes || true
+            fi
+            sleep 5
+          done
+          if [ "${uploaded}" != true ]; then
+            echo "::error::release asset upload size mismatch; release left as draft"
+            exit 1
+          fi
+          gh release edit "${TAG}" --draft=false
           gh release view "${TAG}" --json url,name,tagName,isPrerelease,assets
