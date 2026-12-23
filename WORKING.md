@@ -115,6 +115,33 @@ Rules:
 
 ## Work log
 
+### 2026-12-23 — CI run 54 passed; v1.0.0-beta has the full ISO and checksum
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending` (`WORKING.md` only; no ISO run)
+- **Changed:** Recorded the result of the push from `a118fef`.
+  - **CI run 54:** build and QEMU boot test passed; release job passed. The
+    other releases/tags were removed first; only `v1.0.0-beta` remains
+    (`Infinity-OS 1.0 Beta`, prerelease, tag commit `a118fef`).
+  - **Release assets:** `infinity-os-1.0.0-beta-x86_64-live.iso`
+    1,469,319,168 bytes (matches the ISO volume size) and
+    `infinity-os-1.0.0-beta-x86_64-live.iso.sha256` 105 bytes.
+  - **Downloaded release check:** SHA-256 of the downloaded ISO matches the
+    published checksum
+    (`96f58728ff2432e01887846888475b3649e7b9b6faf8c11d61eefcc5802d74b6`). The
+    squashfs inside contains Infinity Notepad v0.4.0
+    (`/opt/infinity-notepad/infinity-notepad`, `/usr/bin/infinity-notepad`),
+    Infinity Task Manager v1.0.0 (AppDir with `AppRun`, wrapper execs
+    `${APPDIR}/AppRun`), Infinity File Manager and Brave. No Noto/fonts-noto
+    files are installed.
+- **Files:** `WORKING.md`.
+- **Checked:** GitHub API run/job/release/tag state; downloaded ISO size and
+  SHA-256; squashfs file list and wrapper scripts from the downloaded ISO.
+- **Not checked:** No display here: Notepad/Task Manager windows, the taskbar
+  watchdog fallback and emoji/vector rendering were not viewed running. Boot
+  to the desktop was checked by the CI QEMU smoke test only.
+- **Next:** Boot this ISO on the laptop and test Notepad, Task Manager, File
+  Manager and the taskbar.
+
 ### 2026-12-23 — Release job: verify asset upload and keep draft until complete
 - **Agent:** Buffy (Freebuff)
 - **Commit:** `pending` (this commit)
