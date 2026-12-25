@@ -27,8 +27,8 @@ use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use tiny_skia::{Paint, Pixmap, Rect as SkRect, Transform};
 
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm, wl_shm_pool,
-    wl_surface,
+    wl_buffer, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm,
+    wl_shm_pool, wl_surface,
 };
 use wayland_client::{delegate_noop, Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::ext::session_lock::v1::client::{
@@ -251,6 +251,33 @@ fn log(msg: &str) {
     infinity_desktop::log(&format!("infinity-lock: {msg}"));
 }
 
+/// True only for the live ISO session: initramfs-init.sh mounts the squashfs
+/// lower layer at /mnt/live-ro and runs an overlay root. The disk installer
+/// excludes /mnt from its copy, so an installed system has a normal root
+/// filesystem and no /mnt/live-ro.
+fn is_live_boot() -> bool {
+    let root_is_overlay = fs::read_to_string("/proc/mounts")
+        .map(|text| {
+            text.lines().any(|line| {
+                let mut parts = line.split_whitespace();
+                let _dev = parts.next();
+                parts.next() == Some("/") && parts.next() == Some("overlay")
+            })
+        })
+        .unwrap_or(false);
+    root_is_overlay
+        && std::path::Path::new("/mnt/live-ro/usr/bin/infinity-session").exists()
+}
+
+/// Shared rectangle of the "Enter Desktop" button on the live gate.
+fn enter_button_rect(w: u32, h: u32) -> (f32, f32, f32, f32) {
+    let wf = w as f32;
+    let hf = h as f32;
+    let bw = (wf * 0.22).clamp(180.0, 260.0);
+    let bh = (hf * 0.064).clamp(40.0, 52.0);
+    (((wf - bw) / 2.0).round(), (hf * 0.55).round(), bw, bh)
+}
+
 // ---------------------------------------------------------------------------
 // Drawing (tiny-skia shapes + ab_glyph text)
 // ---------------------------------------------------------------------------
@@ -424,6 +451,8 @@ struct Look {
     date: String,
     accent: [u8; 3],
     wallpaper: Option<String>,
+    login_mode: bool,
+    live_bypass: bool,
 }
 
 fn render_surface(
@@ -478,92 +507,171 @@ fn render_surface(
         );
     }
 
-    // Account name above the password field.
     let user_size = (hf * 0.030).clamp(14.0, 22.0);
-    let user_baseline = hf * 0.46;
-    if let Some(font) = font_reg {
-        draw_text_centered(
-            &mut pixmap,
-            font,
-            &look.username,
-            user_size,
-            cx,
-            user_baseline,
-            [230, 236, 245],
-            1.0,
-        );
-    }
-
-    // Password field.
-    let box_w = (wf * 0.36).clamp(260.0, 420.0);
-    let box_h = (hf * 0.072).clamp(44.0, 58.0);
-    let box_x = ((wf - box_w) / 2.0).round();
-    let box_y = (user_baseline + 16.0).round();
-    fill_rect(&mut pixmap, box_x, box_y, box_w, box_h, [18, 22, 34, 232]);
-    let border = if look.busy {
-        [90, 110, 135, 255]
-    } else {
-        [look.accent[0], look.accent[1], look.accent[2], 255]
-    };
-    stroke_rect(&mut pixmap, box_x, box_y, box_w, box_h, 1.5, border);
-
-    let input_size = (hf * 0.028).clamp(14.0, 20.0);
-    let input_baseline = box_y + box_h / 2.0 + input_size * 0.35;
-    if let Some(font) = font_reg {
-        if look.password_len == 0 {
-            draw_text(
+    if look.login_mode && look.live_bypass {
+        // Live welcome gate: no password field. Enter or the button enters
+        // the desktop immediately.
+        let title_size = (hf * 0.045).clamp(24.0, 40.0);
+        let title_baseline = hf * 0.44;
+        if let Some(font) = font_bold.as_ref().or(font_reg.as_ref()) {
+            draw_text_centered(
                 &mut pixmap,
                 font,
-                "Password",
-                input_size,
-                box_x + 16.0,
-                input_baseline,
-                [130, 138, 152],
-                1.0,
-            );
-        } else {
-            let dots: String = "•".repeat(look.password_len.min(28));
-            draw_text(
-                &mut pixmap,
-                font,
-                &dots,
-                input_size,
-                box_x + 16.0,
-                input_baseline,
+                "Welcome to Infinity OS",
+                title_size,
+                cx,
+                title_baseline,
                 [230, 236, 245],
                 1.0,
             );
         }
-    }
+        if let Some(font) = font_reg {
+            draw_text_centered(
+                &mut pixmap,
+                font,
+                &format!("Live session — {}", look.username),
+                user_size,
+                cx,
+                title_baseline + user_size * 1.9,
+                [186, 196, 214],
+                1.0,
+            );
+        }
+        let (bx, by, bw, bh) = enter_button_rect(w, h);
+        fill_rect(
+            &mut pixmap,
+            bx,
+            by,
+            bw,
+            bh,
+            [look.accent[0], look.accent[1], look.accent[2], 255],
+        );
+        let btn_size = (hf * 0.030).clamp(15.0, 21.0);
+        if let Some(font) = font_bold.as_ref().or(font_reg.as_ref()) {
+            draw_text_centered(
+                &mut pixmap,
+                font,
+                "Enter Desktop",
+                btn_size,
+                cx,
+                by + bh / 2.0 + btn_size * 0.35,
+                [10, 12, 18],
+                1.0,
+            );
+        }
+        if let Some(font) = font_reg {
+            draw_text_centered(
+                &mut pixmap,
+                font,
+                "Live session — no password needed. Press Enter or click Enter Desktop.",
+                12.0,
+                cx,
+                by + bh + 30.0,
+                [154, 164, 184],
+                1.0,
+            );
+        }
+        if let (Some(font), Some(err)) = (font_reg, look.error.as_deref()) {
+            draw_text_centered(
+                &mut pixmap,
+                font,
+                err,
+                13.0,
+                cx,
+                by + bh + 54.0,
+                [248, 113, 113],
+                1.0,
+            );
+        }
+    } else {
+        // Account name above the password field.
+        let user_baseline = hf * 0.46;
+        if let Some(font) = font_reg {
+            draw_text_centered(
+                &mut pixmap,
+                font,
+                &look.username,
+                user_size,
+                cx,
+                user_baseline,
+                [230, 236, 245],
+                1.0,
+            );
+        }
 
-    // Error feedback and hint.
-    if let (Some(font), Some(err)) = (font_reg, look.error.as_deref()) {
-        draw_text_centered(
-            &mut pixmap,
-            font,
-            err,
-            13.0,
-            cx,
-            box_y + box_h + 28.0,
-            [248, 113, 113],
-            1.0,
-        );
-    }
-    if let Some(font) = font_reg {
-        draw_text_centered(
-            &mut pixmap,
-            font,
-            if look.busy {
-                "Checking password…"
+        // Password field.
+        let box_w = (wf * 0.36).clamp(260.0, 420.0);
+        let box_h = (hf * 0.072).clamp(44.0, 58.0);
+        let box_x = ((wf - box_w) / 2.0).round();
+        let box_y = (user_baseline + 16.0).round();
+        fill_rect(&mut pixmap, box_x, box_y, box_w, box_h, [18, 22, 34, 232]);
+        let border = if look.busy {
+            [90, 110, 135, 255]
+        } else {
+            [look.accent[0], look.accent[1], look.accent[2], 255]
+        };
+        stroke_rect(&mut pixmap, box_x, box_y, box_w, box_h, 1.5, border);
+
+        let input_size = (hf * 0.028).clamp(14.0, 20.0);
+        let input_baseline = box_y + box_h / 2.0 + input_size * 0.35;
+        if let Some(font) = font_reg {
+            if look.password_len == 0 {
+                draw_text(
+                    &mut pixmap,
+                    font,
+                    "Password",
+                    input_size,
+                    box_x + 16.0,
+                    input_baseline,
+                    [130, 138, 152],
+                    1.0,
+                );
             } else {
-                "Press Enter to unlock"
-            },
-            12.0,
-            cx,
-            hf * 0.90,
-            [154, 164, 184],
-            1.0,
-        );
+                let dots: String = "•".repeat(look.password_len.min(28));
+                draw_text(
+                    &mut pixmap,
+                    font,
+                    &dots,
+                    input_size,
+                    box_x + 16.0,
+                    input_baseline,
+                    [230, 236, 245],
+                    1.0,
+                );
+            }
+        }
+
+        // Error feedback and hint.
+        if let (Some(font), Some(err)) = (font_reg, look.error.as_deref()) {
+            draw_text_centered(
+                &mut pixmap,
+                font,
+                err,
+                13.0,
+                cx,
+                box_y + box_h + 28.0,
+                [248, 113, 113],
+                1.0,
+            );
+        }
+        if let Some(font) = font_reg {
+            draw_text_centered(
+                &mut pixmap,
+                font,
+                if look.busy {
+                    "Checking password…"
+                } else if look.login_mode {
+                    "Press Enter to sign in"
+                } else {
+                    "Press Enter to unlock"
+                },
+                12.0,
+                cx,
+                hf * 0.90,
+                [154, 164, 184],
+                1.0,
+            );
+        }
     }
 
     // RGBA premultiplied (opaque) -> ARGB8888 little-endian bytes (B,G,R,A).
@@ -615,14 +723,24 @@ struct State {
     clock: String,
     date: String,
     dirty: bool,
+    login_mode: bool,
+    live_bypass: bool,
+    pointer: (f64, f64),
+    pointer_size: (u32, u32),
 }
 
 impl State {
     fn submit(&mut self) {
-        if self.busy {
+        if self.busy || self.unlocked {
             return;
         }
         self.error = None;
+        if self.login_mode && self.live_bypass {
+            // Enter-to-continue is allowed only on the live image.
+            self.unlocked = true;
+            self.dirty = true;
+            return;
+        }
         if self.password.is_empty() {
             self.error = Some("Enter your password".to_string());
             self.dirty = true;
@@ -650,6 +768,12 @@ impl State {
             return;
         }
         let code = raw_key.saturating_sub(8);
+        if self.login_mode && self.live_bypass {
+            if code == 28 || code == 96 {
+                self.submit();
+            }
+            return;
+        }
         match code {
             28 | 96 => self.submit(),
             14 => {
@@ -801,6 +925,8 @@ fn render_all(state: &mut State, shm: &wl_shm::WlShm, qh: &QueueHandle<State>) {
         date: state.date.clone(),
         accent: state.accent,
         wallpaper: state.wallpaper.clone(),
+        login_mode: state.login_mode,
+        live_bypass: state.live_bypass,
     };
     let fonts = (state.font_reg.clone(), state.font_bold.clone());
     let mut changed = false;
@@ -927,6 +1053,69 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
             if capabilities.contains(wl_seat::Capability::Keyboard) {
                 seat.get_keyboard(qh, ());
             }
+            if capabilities.contains(wl_seat::Capability::Pointer) {
+                seat.get_pointer(qh, ());
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for State {
+    fn event(
+        state: &mut Self,
+        _pointer: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_pointer::Event::Enter {
+                surface,
+                surface_x,
+                surface_y,
+                ..
+            } => {
+                if let Some(surf) = state.surfaces.iter().find(|s| s.surface.id() == surface.id())
+                {
+                    state.pointer_size = (surf.width, surf.height);
+                }
+                state.pointer = (surface_x, surface_y);
+            }
+            wl_pointer::Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => {
+                state.pointer = (surface_x, surface_y);
+            }
+            wl_pointer::Event::Button {
+                button,
+                state: WEnum::Value(button_state),
+                ..
+            } => {
+                // Left click on the "Enter Desktop" button of the live gate.
+                if button_state == wl_pointer::ButtonState::Pressed
+                    && button == 0x110
+                    && state.login_mode
+                    && state.live_bypass
+                {
+                    let (w, h) = state.pointer_size;
+                    if w > 0 && h > 0 {
+                        let (bx, by, bw, bh) = enter_button_rect(w, h);
+                        let (px, py) = state.pointer;
+                        if px >= bx as f64
+                            && px <= (bx + bw) as f64
+                            && py >= by as f64
+                            && py <= (by + bh) as f64
+                        {
+                            state.unlocked = true;
+                            state.dirty = true;
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1032,23 +1221,47 @@ fn resolve_wallpaper(prefs: &DesktopPrefs, home: &str) -> Option<String> {
 }
 
 fn main() {
+    // `--login` is the session login gate started by infinity-session before
+    // the taskbar: the live image gets Enter/click-to-enter with no password,
+    // an installed system requires real PAM authentication.
+    let login_mode = std::env::args().skip(1).any(|arg| arg == "--login");
     // Real uid, resolved through /etc/passwd (never $USER).
     let uid = unsafe { libc::getuid() };
     let Some((username, home)) = account_for_uid(uid) else {
         log(&format!("cannot resolve uid {uid} in /etc/passwd; not locking"));
+        if login_mode {
+            std::process::exit(2);
+        }
         return;
     };
 
+    let live_boot = is_live_boot();
+    let live_bypass = login_mode && live_boot && username == "live";
+    log(&format!(
+        "mode: {} user={username} live_boot={live_boot} live_bypass={live_bypass}",
+        if login_mode { "login-gate" } else { "lock" }
+    ));
+
     // Fail safely for accounts without a usable password (the live image
-    // user): explain it instead of locking the user out.
+    // user): explain it instead of locking the user out. On an installed
+    // system the login gate never bypasses authentication: PAM stays in
+    // charge and the status is only shown as a hint.
+    let mut initial_error: Option<String> = None;
     if let Some(status) = password_status(&username) {
         if status != "P" {
+            if !login_mode {
+                let msg = format!(
+                    "Lock not available: account '{username}' has no usable password (status {status}). Set a password in Settings first."
+                );
+                log(&msg);
+                toast(&msg);
+                return;
+            }
             let msg = format!(
-                "Lock not available: account '{username}' has no usable password (status {status}). Set a password in Settings first."
+                "Account '{username}' has no usable password (status {status})."
             );
             log(&msg);
-            toast(&msg);
-            return;
+            initial_error = Some(msg);
         }
     }
 
@@ -1079,6 +1292,9 @@ fn main() {
             let msg = format!("Cannot lock the session: no Wayland display ({err})");
             log(&msg);
             toast(&msg);
+            if login_mode {
+                std::process::exit(2);
+            }
             return;
         }
     };
@@ -1102,7 +1318,7 @@ fn main() {
         unlocked: false,
         shift: false,
         password: String::new(),
-        error: None,
+        error: if live_bypass { None } else { initial_error },
         busy: false,
         auth_tx,
         auth_rx,
@@ -1114,6 +1330,10 @@ fn main() {
         clock,
         date,
         dirty: true,
+        login_mode,
+        live_bypass,
+        pointer: (0.0, 0.0),
+        pointer_size: (0, 0),
     };
 
     if let Err(err) = queue.roundtrip(&mut state) {
@@ -1124,6 +1344,9 @@ fn main() {
         let msg = "Cannot lock the session: the compositor has no ext-session-lock-v1 support";
         log(msg);
         toast(msg);
+        if login_mode {
+            std::process::exit(2);
+        }
         return;
     }
     let compositor = state.compositor.clone().unwrap();
@@ -1152,6 +1375,9 @@ fn main() {
     if state.surfaces.is_empty() {
         log("no outputs reported by the compositor; cannot create a lock surface");
         let _ = lock.destroy();
+        if login_mode {
+            std::process::exit(2);
+        }
         return;
     }
     let _ = queue.roundtrip(&mut state);
@@ -1231,7 +1457,20 @@ fn main() {
             }
         }
         let _ = queue.roundtrip(&mut state);
-        log("session unlocked");
+        log(if login_mode {
+            "login gate unlocked"
+        } else {
+            "session unlocked"
+        });
+        if login_mode {
+            std::process::exit(0);
+        }
+    } else if login_mode {
+        // The gate ended without authentication (compositor refused the lock
+        // or the session ended): infinity-session decides whether a live
+        // fallback is allowed; an installed system stays locked out.
+        log("login gate ended without authentication");
+        std::process::exit(2);
     } else {
         // Never exit while the session is still locked: if the lock was not
         // granted (finished) there is nothing to release; otherwise keep the

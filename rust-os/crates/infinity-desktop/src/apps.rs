@@ -5,7 +5,9 @@
 //! (`infinity-panel`).
 #![allow(float_literal_f32_fallback)]
 
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use eframe::egui::{
@@ -161,6 +163,12 @@ pub fn app_slug(id: AppId) -> &'static str {
 
 pub fn app_from_slug(slug: &str) -> Option<AppId> {
     DESKTOP_APPS.iter().copied().find(|id| app_slug(*id) == slug)
+}
+
+/// Like `app_from_slug`, but also finds apps that are not desktop shortcuts
+/// (Network & Wi-Fi). Taskbar pins use this lookup.
+pub fn app_from_slug_any(slug: &str) -> Option<AppId> {
+    APPS.iter().map(|a| a.id).find(|id| app_slug(*id) == slug)
 }
 
 pub fn app_entry(id: AppId) -> &'static AppEntry {
@@ -325,6 +333,434 @@ pub fn launch_external(id: AppId) -> bool {
             spawn_detached(&mut c, "Infinity Terminal")
         }
         AppId::Network => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic application menu: installed `.desktop` entries
+// ---------------------------------------------------------------------------
+
+/// One installed application parsed from a `.desktop` file.
+#[derive(Clone, Debug)]
+pub struct DesktopApp {
+    /// Desktop file stem, for example `org.gnome.Calculator`.
+    pub id: String,
+    pub name: String,
+    pub comment: String,
+    pub icon: String,
+    /// Parsed argv with desktop field codes (`%u`, `%U`, `%f`, ...) removed.
+    pub exec: Vec<String>,
+    pub terminal: bool,
+    pub startup_wm_class: String,
+}
+
+/// Application directories scanned for `.desktop` files. User directories come
+/// after system directories, so a user override replaces the system entry.
+fn desktop_dirs() -> Vec<String> {
+    let home = system::home_dir();
+    vec![
+        "/usr/share/applications".to_string(),
+        "/usr/local/share/applications".to_string(),
+        "/var/lib/flatpak/exports/share/applications".to_string(),
+        format!("{home}/.local/share/applications"),
+        format!("{home}/.local/share/flatpak/exports/share/applications"),
+    ]
+}
+
+/// Split an `Exec=` line into argv the way the desktop entry spec does:
+/// single and double quotes group words, a backslash escapes the next char.
+fn split_exec(exec: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut quote: Option<char> = None;
+    let mut chars = exec.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else if c == '\\' && q == '"' {
+                    if let Some(next) = chars.next() {
+                        cur.push(next);
+                    }
+                } else {
+                    cur.push(c);
+                }
+            }
+            None => match c {
+                '"' | '\'' => {
+                    quote = Some(c);
+                    in_token = true;
+                }
+                '\\' => {
+                    if let Some(next) = chars.next() {
+                        cur.push(next);
+                        in_token = true;
+                    }
+                }
+                c if c.is_whitespace() => {
+                    if in_token {
+                        tokens.push(std::mem::take(&mut cur));
+                        in_token = false;
+                    }
+                }
+                _ => {
+                    cur.push(c);
+                    in_token = true;
+                }
+            },
+        }
+    }
+    if in_token {
+        tokens.push(cur);
+    }
+    tokens
+}
+
+/// Remove desktop field codes (`%u`, `%U`, `%f`, `%F`, `%i`, ...) from one
+/// argument. `%%` becomes a literal `%`. Empty results are dropped later.
+fn strip_field_codes(token: &str) -> String {
+    let mut out = String::new();
+    let mut chars = token.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('%') => out.push('%'),
+            Some('u' | 'U' | 'f' | 'F' | 'd' | 'D' | 'n' | 'N' | 'i' | 'c' | 'k' | 'v' | 'm') => {}
+            Some(other) => {
+                out.push('%');
+                out.push(other);
+            }
+            None => out.push('%'),
+        }
+    }
+    out
+}
+
+/// Parse a `.desktop` file. Returns None for non-app entries, hidden entries
+/// and entries with `NoDisplay=true` or `Hidden=true`.
+fn parse_desktop_file(id: &str, text: &str) -> Option<DesktopApp> {
+    let mut in_entry = false;
+    let mut name = String::new();
+    let mut comment = String::new();
+    let mut icon = String::new();
+    let mut exec = String::new();
+    let mut terminal = false;
+    let mut startup_wm_class = String::new();
+    let mut type_app = false;
+    let mut hidden = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            if in_entry {
+                break;
+            }
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_entry || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if key.contains('[') {
+            // Localized values such as Name[de]=... are not used.
+            continue;
+        }
+        match key {
+            "Type" => type_app = value == "Application",
+            "Name" => name = value.to_string(),
+            "Comment" => comment = value.to_string(),
+            "Icon" => icon = value.to_string(),
+            "Exec" => exec = value.to_string(),
+            "Terminal" => terminal = value.eq_ignore_ascii_case("true"),
+            "StartupWMClass" => startup_wm_class = value.to_string(),
+            "NoDisplay" | "Hidden" => {
+                if value.eq_ignore_ascii_case("true") {
+                    hidden = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !type_app || hidden || name.is_empty() || exec.is_empty() {
+        return None;
+    }
+    let argv: Vec<String> = split_exec(&exec)
+        .iter()
+        .map(|t| strip_field_codes(t))
+        .filter(|t| !t.is_empty())
+        .collect();
+    if argv.is_empty() {
+        return None;
+    }
+    Some(DesktopApp {
+        id: id.to_string(),
+        name,
+        comment,
+        icon,
+        exec: argv,
+        terminal,
+        startup_wm_class,
+    })
+}
+
+/// Executable base names that belong to the built-in Infinity OS apps. Desktop
+/// entries that launch these are not listed twice.
+const BUILTIN_BINARIES: &[&str] = &[
+    "brave-browser",
+    "brave",
+    "infinity-file-manager",
+    "infinity-notepad",
+    "infinity-terminal",
+    "infinity-settings",
+    "infinity-task-manager",
+    "gnome-software",
+];
+
+/// Scan the system, user and Flatpak application directories for installed
+/// apps. New APT and Flatpak installs show up on the next scan.
+pub fn scan_desktop_apps() -> Vec<DesktopApp> {
+    let mut found: BTreeMap<String, DesktopApp> = BTreeMap::new();
+    let mut seen_names: HashSet<String> = HashSet::new();
+    for dir in desktop_dirs() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut files: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().map(|e| e == "desktop").unwrap_or(false))
+            .collect();
+        files.sort();
+        for path in files {
+            let Some(id) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+                continue;
+            };
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let Some(app) = parse_desktop_file(&id, &text) else {
+                // A user override with NoDisplay/Hidden also hides the
+                // system entry with the same id.
+                found.remove(&id);
+                continue;
+            };
+            let exe = app
+                .exec
+                .first()
+                .map(|e| e.rsplit('/').next().unwrap_or(e).to_string())
+                .unwrap_or_default();
+            if BUILTIN_BINARIES.contains(&exe.as_str()) {
+                continue;
+            }
+            let name_key = app.name.to_lowercase();
+            if !found.contains_key(&id) && !seen_names.insert(name_key) {
+                continue;
+            }
+            found.insert(id, app);
+        }
+    }
+    let mut apps: Vec<DesktopApp> = found.into_values().collect();
+    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps
+}
+
+fn command_in_path(name: &str) -> Option<String> {
+    if name.contains('/') {
+        return Path::new(name).is_file().then(|| name.to_string());
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    for dir in path.split(':').filter(|d| !d.is_empty()) {
+        let full = format!("{dir}/{name}");
+        if Path::new(&full).is_file() {
+            return Some(full);
+        }
+    }
+    None
+}
+
+/// Launch an installed application from its parsed `Exec=` argv. Never uses a
+/// shell: the argv array is passed straight to the process.
+pub fn launch_desktop_app(app: &DesktopApp) -> bool {
+    let Some(program) = app.exec.first() else {
+        return false;
+    };
+    let mut c = if app.terminal {
+        // Apps that need a terminal (htop, nano, ...) open in a terminal
+        // emulator when one is installed. The command is still argv, not a
+        // shell string.
+        let term = ["foot", "xterm", "kgx", "gnome-terminal"]
+            .iter()
+            .find_map(|t| command_in_path(t).map(|p| (*t, p)));
+        match term {
+            Some((kind, path)) => {
+                let mut c = Command::new(path);
+                match kind {
+                    "foot" | "kgx" | "gnome-terminal" => {
+                        c.arg("--");
+                    }
+                    _ => {
+                        c.arg("-e");
+                    }
+                }
+                c.args(&app.exec);
+                c
+            }
+            None => {
+                let mut c = Command::new(program);
+                c.args(&app.exec[1..]);
+                c
+            }
+        }
+    } else {
+        let mut c = Command::new(program);
+        c.args(&app.exec[1..]);
+        c
+    };
+    spawn_detached(&mut c, &app.name)
+}
+
+// ---------------------------------------------------------------------------
+// Taskbar pins: `~/.config/infinity-desktop/pinned.conf`
+// ---------------------------------------------------------------------------
+
+/// One line per taskbar icon: a built-in slug (`files`, `brave`, ...) or
+/// `desktop:<desktop-id>` for an installed application.
+pub fn pinned_file() -> String {
+    format!("{}/.config/infinity-desktop/pinned.conf", system::home_dir())
+}
+
+fn default_pin_keys() -> Vec<String> {
+    TASKBAR_APPS.iter().map(|id| app_slug(*id).to_string()).collect()
+}
+
+fn valid_pin_key(key: &str) -> bool {
+    app_from_slug_any(key).is_some()
+        || key
+            .strip_prefix("desktop:")
+            .map(|id| !id.is_empty())
+            .unwrap_or(false)
+}
+
+/// Pinned taskbar keys. A missing file gives the default pins; an existing
+/// file (even an empty one) is used as is, so the user can unpin everything.
+pub fn load_pin_keys() -> Vec<String> {
+    let Ok(text) = fs::read_to_string(pinned_file()) else {
+        return default_pin_keys();
+    };
+    let mut keys: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let key = line.trim();
+        if key.is_empty() || key.starts_with('#') || !valid_pin_key(key) {
+            continue;
+        }
+        if !keys.iter().any(|k| k == key) {
+            keys.push(key.to_string());
+        }
+    }
+    keys
+}
+
+pub fn save_pin_keys(keys: &[String]) {
+    let file = pinned_file();
+    if let Some(parent) = Path::new(&file).parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let mut text = String::new();
+    for key in keys {
+        text.push_str(key);
+        text.push('\n');
+    }
+    let _ = fs::write(file, text);
+}
+
+/// Pin or unpin a taskbar key and save. Returns true when it is now pinned.
+pub fn toggle_pin_key(key: &str) -> bool {
+    if !valid_pin_key(key) {
+        return false;
+    }
+    let mut keys = load_pin_keys();
+    if let Some(pos) = keys.iter().position(|k| k == key) {
+        keys.remove(pos);
+        save_pin_keys(&keys);
+        false
+    } else {
+        keys.push(key.to_string());
+        save_pin_keys(&keys);
+        true
+    }
+}
+
+fn norm_app_id(app_id: &str) -> String {
+    let id = app_id.trim().to_lowercase();
+    id.strip_suffix(".desktop").unwrap_or(&id).to_string()
+}
+
+/// Does an open window belong to this installed application?
+pub fn desktop_app_matches(app: &DesktopApp, w: &WindowInfo) -> bool {
+    let app_id = norm_app_id(&w.app_id);
+    if app_id.is_empty() {
+        return false;
+    }
+    if app_id == norm_app_id(&app.id) {
+        return true;
+    }
+    let wm = norm_app_id(&app.startup_wm_class);
+    if !wm.is_empty() && app_id == wm {
+        return true;
+    }
+    if let Some(exe) = app.exec.first() {
+        let exe = exe.rsplit('/').next().unwrap_or(exe).to_lowercase();
+        if !exe.is_empty() && app_id == exe {
+            return true;
+        }
+    }
+    false
+}
+
+/// Taskbar key of an open window: a built-in slug, `desktop:<id>` for an
+/// installed application, or `win:<app_id>` for anything else.
+pub fn window_pin_key(w: &WindowInfo, desktops: &[DesktopApp]) -> String {
+    if let Some(id) = app_id_for_window(w) {
+        return app_slug(id).to_string();
+    }
+    if let Some(app) = desktops.iter().find(|d| desktop_app_matches(d, w)) {
+        return format!("desktop:{}", app.id);
+    }
+    let id = norm_app_id(&w.app_id);
+    if id.is_empty() {
+        format!("win:title:{}", w.title.to_lowercase())
+    } else {
+        format!("win:{id}")
+    }
+}
+
+/// Does an open window belong to this taskbar key?
+pub fn key_matches_window(key: &str, w: &WindowInfo, desktops: &[DesktopApp]) -> bool {
+    if let Some(id) = key.strip_prefix("desktop:") {
+        return desktops
+            .iter()
+            .find(|d| d.id == id)
+            .map(|d| desktop_app_matches(d, w))
+            .unwrap_or(false);
+    }
+    if let Some(rest) = key.strip_prefix("win:") {
+        if let Some(title) = rest.strip_prefix("title:") {
+            return norm_app_id(&w.app_id).is_empty() && w.title.to_lowercase() == title;
+        }
+        return norm_app_id(&w.app_id) == rest;
+    }
+    match app_from_slug_any(key) {
+        Some(id) => app_window_matches(id, w),
+        None => false,
     }
 }
 

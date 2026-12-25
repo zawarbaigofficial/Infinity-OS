@@ -33,8 +33,9 @@ impl eframe::App for TerminalApp {
         self.terminal.poll();
         self.terminal.handle_hotkeys(ctx);
         self.terminal.draw(ctx, ctx.screen_rect(), true);
-        // Keep PTY output responsive without spinning the CPU.
-        ctx.request_repaint_after(Duration::from_millis(33));
+        // PTY output requests an immediate repaint; this timer only polls tab
+        // events, so it is slow when the terminal is idle.
+        ctx.request_repaint_after(Duration::from_millis(120));
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

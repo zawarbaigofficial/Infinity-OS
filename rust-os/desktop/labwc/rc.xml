@@ -9,8 +9,8 @@
   Layout:
     * infinity-desktop  fullscreen background + shortcuts, always-on-bottom
     * infinity-taskbar  bottom strip pinned by <margin>, always-on-top
-    * infinity-start / -quick / -network / -windowmenu / -toast / -drives
-      popup windows positioned above the taskbar, always-on-top
+    * infinity-start / -quick / -network / -windowmenu / -windowpick / -toast /
+      -drives popup windows positioned above the taskbar, always-on-top
     * <margin bottom=...> keeps normal and maximized app windows above the
       taskbar, so the taskbar is never covered by an application window.
 
@@ -94,7 +94,12 @@
 
   <keyboard>
     <default />
-    <keybind key="W-space"><action name="Execute" command="infinity-panel --start" /></keybind>
+    <!-- Windows / Super key tap opens and closes the Start menu. onRelease="yes"
+         fires only when Super is pressed and released alone, so W-l, W-f,
+         W-Return and the other Super combinations still work. -->
+    <keybind key="Super_L" onRelease="yes"><action name="Execute" command="infinity-panel --toggle-start" /></keybind>
+    <keybind key="Super_R" onRelease="yes"><action name="Execute" command="infinity-panel --toggle-start" /></keybind>
+    <keybind key="W-space"><action name="Execute" command="infinity-panel --toggle-start" /></keybind>
     <keybind key="W-Return"><action name="Execute" command="infinity-terminal" /></keybind>
     <keybind key="W-f"><action name="Execute" command="infinity-file-manager" /></keybind>
     <keybind key="W-e"><action name="Execute" command="infinity-settings" /></keybind>
@@ -135,6 +140,8 @@
     <windowRule identifier="*notepad*" serverDecoration="yes" />
     <windowRule identifier="*file-manager*" serverDecoration="yes" />
     <windowRule identifier="*task-manager*" serverDecoration="yes" />
+    <windowRule identifier="*brave*" serverDecoration="yes" />
+    <windowRule identifier="*gnome-software*" serverDecoration="yes" />
 
     <!-- Desktop background: fullscreen, borderless, always below every app
          window. It never takes focus away from applications. -->
@@ -192,14 +199,25 @@
       <action name="ToggleAlwaysOnTop" />
     </windowRule>
 
-    <!-- Taskbar window context menu: bottom left above the taskbar. -->
+    <!-- Taskbar app / window context menu: bottom left above the taskbar. -->
     <windowRule identifier="infinity-windowmenu">
       <serverDecoration>no</serverDecoration>
       <skipTaskbar>yes</skipTaskbar>
       <skipWindowSwitcher>yes</skipWindowSwitcher>
       <fixedPosition>yes</fixedPosition>
       <action name="MoveTo" x="12" y="@Y_WINDOWMENU@" />
-      <action name="ResizeTo" width="224" height="164" />
+      <action name="ResizeTo" width="232" height="236" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+
+    <!-- Grouped-icon window picker: bottom left above the taskbar. -->
+    <windowRule identifier="infinity-windowpick">
+      <serverDecoration>no</serverDecoration>
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="12" y="@Y_WINDOWPICK@" />
+      <action name="ResizeTo" width="360" height="340" />
       <action name="ToggleAlwaysOnTop" />
     </windowRule>
 
@@ -233,7 +251,7 @@
       <skipWindowSwitcher>yes</skipWindowSwitcher>
       <fixedPosition>yes</fixedPosition>
       <action name="MoveTo" x="@X_DRIVES@" y="@Y_DRIVES@" />
-      <action name="ResizeTo" width="440" height="380" />
+      <action name="ResizeTo" width="440" height="460" />
       <action name="ToggleAlwaysOnTop" />
     </windowRule>
   </windowRules>

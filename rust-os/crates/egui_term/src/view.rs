@@ -141,23 +141,25 @@ impl<'a> TerminalView<'a> {
         layout: &Response,
         state: &mut TerminalViewState,
     ) -> Self {
-        if !layout.has_focus() {
-            return self;
-        }
-
+        let has_focus = layout.has_focus();
         let pointer_inside = layout.contains_pointer();
         let modifiers = layout.ctx.input(|i| i.modifiers);
         let events = layout.ctx.input(|i| i.events.clone());
         for event in events {
             let mut input_actions = vec![];
 
-            if matches!(
+            let is_mouse = matches!(
                 event,
                 egui::Event::MouseWheel { .. }
                     | egui::Event::PointerButton { .. }
                     | egui::Event::PointerMoved(_)
-            ) && !pointer_inside
-            {
+            );
+            // Mouse wheel scrollback and clicks work whenever the pointer is
+            // over the terminal, even if the Settings popover was clicked last.
+            if is_mouse && !pointer_inside {
+                continue;
+            }
+            if !is_mouse && !has_focus {
                 continue;
             }
 

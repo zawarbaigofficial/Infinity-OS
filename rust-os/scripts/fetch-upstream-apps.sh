@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Infinity OS Contributors
-# Fetches the upstream applications that Infinity OS packages into the live image.
+# Fetches and builds the upstream applications that Infinity OS packages into
+# the live image. All three Infinity apps are built from their latest source
+# code (no GitHub release downloads):
 #
-#  * Infinity Task Manager — the default system monitor (Tauri + Rust):
+#  * Infinity Task Manager — GTK4 + libadwaita + Rust system monitor:
 #    https://github.com/zawarbaigofficial/Infinity-Task-Manager
-#    The latest release AppImage is extracted, so the build machine needs no
-#    webkit2gtk toolchain. The image also carries an auto-update script.
-#  * Infinity File Manager — built from the upstream Rust + Slint repository:
+#    Built with meson/ninja (needs Ubuntu 26.04 dev packages; the script uses
+#    an ubuntu:26.04 container through docker when the host cannot build it).
+#  * Infinity File Manager — GTK3 + cairo + Rust file manager:
 #    https://github.com/zawarbaigofficial/Infinity-File-Manager
+#    Built with cargo in its `rs/` crate.
+#  * Infinity Notepad — the Helix editor fork (Rust):
+#    https://github.com/zawarbaigofficial/InfinityNotepad
+#    Built with cargo (helix-term -> `hx`, shipped as `infinity-notepad`).
 #  * Brave Browser — extracted from the official Debian package. Brave is the
 #    default web browser in the live image.
-#  * Infinity Notepad — the latest x64 release archive, the default text editor.
 #  * Zorin OS themes and icon packs from github.com/ZorinOS for the GTK look.
 
 set -euo pipefail
@@ -21,31 +26,9 @@ APPS_DIR="${APPS_DIR:-${ROOT_DIR}/build/apps}"
 
 log() { printf '[apps] %s\n' "$*"; }
 
-# GitHub API GET with optional token auth (avoids shared-runner rate limits).
-github_api_get() {
-  local url="$1"
-  if [ -n "${GITHUB_TOKEN:-}" ]; then
-    curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 \
-      -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-      -H "Accept: application/vnd.github+json" "${url}"
-  else
-    curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 "${url}"
-  fi
-}
-
-# The tag of the latest GitHub release of a repository (for the direct asset
-# fallback when the API is rate limited). Prints an empty string on failure.
-latest_release_tag() {
-  local repo="$1" effective
-  effective="$(curl --proto "=https" --proto-redir "=https" -fsSL --retry 3 --retry-delay 2 \
-    -o /dev/null -w '%{url_effective}' \
-    "https://github.com/${repo}/releases/latest" 2>/dev/null || true)"
-  printf '%s\n' "${effective##*/}"
-}
-
 # Verify a downloaded file against an expected SHA-256 hex digest when the
-# source publishes one (GitHub asset digest / Brave package index). A
-# mismatch means the download is corrupt or tampered with: refuse it.
+# source publishes one (Brave package index). A mismatch means the download is
+# corrupt or tampered with: refuse it.
 verify_sha256() {
   local file="$1" expected="$2" name="$3"
   expected="${expected#sha256:}"
@@ -61,105 +44,93 @@ verify_sha256() {
   return 1
 }
 
+clone_source() {
+  local repo="$1" dest="$2"
+  rm -rf "${dest}"
+  mkdir -p "$(dirname "${dest}")"
+  log "cloning ${repo}"
+  git clone --depth 1 "${repo}" "${dest}"
+}
+
+short_rev() {
+  git -C "$1" rev-parse --short HEAD 2>/dev/null || echo unknown
+}
+
 fetch_infinity_task_manager() {
   local dest="${APPS_DIR}/infinity-task-manager"
-  local repo="https://github.com/zawarbaigofficial/Infinity-Task-Manager"
-  if [ -x "${dest}/AppRun" ] || [ -x "${dest}/usr/bin/infinity-task-manager" ]; then
-    log "Infinity Task Manager already present"
+  if [ -x "${dest}/usr/bin/infinity-task-manager" ] && [ -f "${dest}/version" ]; then
+    log "Infinity Task Manager already built ($(cat "${dest}/version"))"
     return 0
   fi
 
-  local release tag url digest
-  release="$(github_api_get \
-    "https://api.github.com/repos/zawarbaigofficial/Infinity-Task-Manager/releases/latest" || true)"
-  tag="$(printf '%s\n' "${release}" |
-    python3 -c 'import json,sys
-try: print(json.load(sys.stdin).get("tag_name",""))
-except Exception: pass' || true)"
-  url="$(printf '%s\n' "${release}" |
-    python3 -c 'import json,sys
-try:
-  for a in json.load(sys.stdin).get("assets", []):
-    n=a.get("name","")
-    if n.lower().endswith(".appimage") and "x86_64" in n.lower():
-      print(a.get("browser_download_url","")); break
-except Exception: pass' || true)"
-  digest="$(printf '%s\n' "${release}" |
-    python3 -c 'import json,sys
-try:
-  for a in json.load(sys.stdin).get("assets", []):
-    n=a.get("name","")
-    if n.lower().endswith(".appimage") and "x86_64" in n.lower():
-      print(a.get("digest","") or ""); break
-except Exception: pass' || true)"
-  if [ -z "${url}" ]; then
-    # API rate limit or outage: use the rolling latest-release asset URL.
-    url="https://github.com/zawarbaigofficial/Infinity-Task-Manager/releases/latest/download/Infinity-Task-Manager-x86_64.AppImage"
-    [ -n "${tag}" ] || tag="$(latest_release_tag zawarbaigofficial/Infinity-Task-Manager)"
-    digest=""
-  fi
-  case "${url}" in
-    https://github.com/zawarbaigofficial/Infinity-Task-Manager/releases/download/*) ;;
-    *)
-      log "no trusted x86_64 AppImage URL in the Infinity Task Manager releases; skipping"
-      return 0
-      ;;
-  esac
+  local src="${APPS_DIR}/src/infinity-task-manager"
+  local build="${APPS_DIR}/infinity-task-manager-build"
+  clone_source "https://github.com/zawarbaigofficial/Infinity-Task-Manager.git" "${src}"
 
-  mkdir -p "${APPS_DIR}"
-  local appimage="${APPS_DIR}/infinity-task-manager.AppImage" work="${APPS_DIR}/itm-extract"
-  log "downloading Infinity Task Manager ${tag} (${url})"
-  if ! curl --proto "=https" --proto-redir "=https" -fL --retry 3 --retry-delay 2 -o "${appimage}" "${url}"; then
-    log "download failed; skipping Infinity Task Manager"
-    return 0
-  fi
-  if ! verify_sha256 "${appimage}" "${digest:-}" "Infinity Task Manager"; then
-    rm -f "${appimage}"
-    return 0
-  fi
-  chmod +x "${appimage}"
+  rm -rf "${dest}" "${build}"
+  mkdir -p "${dest}" "${build}"
 
-  rm -rf "${work}" "${dest}"
-  mkdir -p "${work}"
-  if ! ( cd "${work}" && "${appimage}" --appimage-extract >/dev/null 2>&1 ); then
-    log "AppImage extraction failed; skipping Infinity Task Manager"
-    return 0
-  fi
-
-  # Two layouts exist: the older one has squashfs-root/usr, the newer
-  # sharun-based AppDir keeps bin/, lib/ and AppRun at the root.
-  if [ -d "${work}/squashfs-root/usr" ] || [ -x "${work}/squashfs-root/AppRun" ]; then
-    mkdir -p "${dest}"
-    cp -aL "${work}/squashfs-root/." "${dest}/"
-    chmod 0755 "${dest}/AppRun" 2>/dev/null || true
-    printf '%s\n' "${tag}" > "${dest}/version"
-    log "Infinity Task Manager ${tag} ready in ${dest}"
+  local built=0
+  if command -v meson >/dev/null 2>&1 &&
+     command -v blueprint-compiler >/dev/null 2>&1 &&
+     command -v cargo >/dev/null 2>&1 &&
+     pkg-config --exists 'libadwaita-1 >= 1.9' 2>/dev/null; then
+    log "building Infinity Task Manager with meson (host toolchain)"
+    if meson setup "${build}" "${src}" --prefix=/usr -Dbuildtype=release >/dev/null &&
+       ninja -C "${build}" &&
+       DESTDIR="${dest}" ninja -C "${build}" install; then
+      built=1
+    fi
+  elif command -v docker >/dev/null 2>&1; then
+    # The app needs GTK 4.22 + libadwaita 1.9 (Ubuntu 26.04, the ISO rootfs).
+    # Build in an Ubuntu 26.04 container so the host runner needs no dev stack.
+    log "building Infinity Task Manager in an ubuntu:26.04 container (meson + cargo)"
+    if docker run --rm \
+        -v "${src}:/src:ro" \
+        -v "${build}:/build" \
+        -v "${dest}:/dest" \
+        ubuntu:26.04 /bin/sh -eu -c '
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            blueprint-compiler build-essential ca-certificates cmake curl git \
+            desktop-file-utils gettext libadwaita-1-dev libdbus-1-dev libdrm-dev \
+            libgbm-dev libudev-dev meson ninja-build pkg-config
+          curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain stable
+          . "$HOME/.cargo/env"
+          meson setup /build /src --prefix=/usr -Dbuildtype=release
+          ninja -C /build
+          DESTDIR=/dest ninja -C /build install
+        '; then
+      built=1
+    fi
   else
-    log "unexpected AppImage layout; skipping Infinity Task Manager"
+    log "cannot build Infinity Task Manager: meson + libadwaita-1 >= 1.9 dev packages or docker are required"
   fi
-  rm -rf "${work}" "${appimage}"
+
+  if [ "${built}" = 1 ] && [ -x "${dest}/usr/bin/infinity-task-manager" ]; then
+    printf '%s\n' "source-$(short_rev "${src}")" > "${dest}/version"
+    log "Infinity Task Manager ready in ${dest}"
+  else
+    log "Infinity Task Manager build failed; skipping"
+    rm -rf "${dest}"
+  fi
 }
 
 fetch_infinity_file_manager() {
   local dest="${APPS_DIR}/infinity-file-manager"
-  local src="${APPS_DIR}/src/infinity-file-manager"
-  if [ -x "${dest}/infinity-file-manager" ]; then
-    log "Infinity File Manager already built"
+  if [ -x "${dest}/infinity-file-manager" ] && [ -f "${dest}/version" ]; then
+    log "Infinity File Manager already built ($(cat "${dest}/version"))"
     return 0
   fi
 
-  local repo="https://github.com/zawarbaigofficial/Infinity-File-Manager.git"
-  rm -rf "${src}"
-  mkdir -p "${APPS_DIR}/src"
-  log "cloning Infinity File Manager from GitHub"
-  if ! git clone --depth 1 "${repo}" "${src}"; then
-    log "clone failed; skipping Infinity File Manager"
-    return 0
-  fi
+  local src="${APPS_DIR}/src/infinity-file-manager"
+  clone_source "https://github.com/zawarbaigofficial/Infinity-File-Manager.git" "${src}"
 
   local target="${APPS_DIR}/infinity-file-manager-target"
-  log "building Infinity File Manager (Rust + Slint)"
-  if ! ( cd "${src}" && CARGO_TARGET_DIR="${target}" cargo build --release ); then
+  log "building Infinity File Manager (Rust + GTK3)"
+  if ! ( cd "${src}/rs" && CARGO_TARGET_DIR="${target}" cargo build --release ); then
     log "Infinity File Manager build failed; skipping"
     return 0
   fi
@@ -172,9 +143,13 @@ fetch_infinity_file_manager() {
   fi
   cp "${bin}" "${dest}/infinity-file-manager"
   chmod 0755 "${dest}/infinity-file-manager"
+  if [ -f "${src}/infinity-file-manager.svg" ]; then
+    cp "${src}/infinity-file-manager.svg" "${dest}/infinity-file-manager.svg"
+  fi
   if [ -f "${src}/Icon/icon.png" ]; then
     cp "${src}/Icon/icon.png" "${dest}/icon.png"
   fi
+  printf '%s\n' "source-$(short_rev "${src}")" > "${dest}/version"
   log "Infinity File Manager ready in ${dest}"
 }
 
@@ -248,88 +223,49 @@ fetch_brave() {
   fi
 }
 
-# Infinity Notepad — the default lightweight text editor (Rust).
-# Downloads the latest x64 release archive and keeps the version tag so the
-# in-image auto-updater can compare it with newer GitHub releases.
+# Infinity Notepad — the Helix editor fork, built from source (Rust).
+# The binary is shipped as `infinity-notepad` together with its runtime files
+# (syntax definitions, themes, language config).
 fetch_infinity_notepad() {
   local dest="${APPS_DIR}/infinity-notepad"
-  if [ -x "${dest}/infinity-notepad" ] && [ -f "${dest}/version" ]; then
-    log "Infinity Notepad already present ($(cat "${dest}/version"))"
+  if [ -x "${dest}/infinity-notepad" ] && [ -f "${dest}/version" ] && [ -d "${dest}/runtime" ]; then
+    log "Infinity Notepad already built ($(cat "${dest}/version"))"
     return 0
   fi
 
-  local release tag url digest
-  release="$(github_api_get \
-    "https://api.github.com/repos/zawarbaigofficial/InfinityNotepad/releases/latest" || true)"
-  tag="$(printf '%s\n' "${release}" |
-    python3 -c 'import json,sys
-try: print(json.load(sys.stdin).get("tag_name",""))
-except Exception: pass' || true)"
-  url="$(printf '%s\n' "${release}" |
-    python3 -c 'import json,sys
-try:
-  for a in json.load(sys.stdin).get("assets", []):
-    n=a.get("name","").lower()
-    if n.endswith(".tar.gz") and ("x64" in n or "amd64" in n):
-      print(a.get("browser_download_url","")); break
-except Exception: pass' || true)"
-  digest="$(printf '%s\n' "${release}" |
-    python3 -c 'import json,sys
-try:
-  for a in json.load(sys.stdin).get("assets", []):
-    n=a.get("name","").lower()
-    if n.endswith(".tar.gz") and ("x64" in n or "amd64" in n):
-      print(a.get("digest","") or ""); break
-except Exception: pass' || true)"
-  if [ -z "${url}" ]; then
-    # API rate limit or outage: use the rolling latest-release asset URL.
-    url="https://github.com/zawarbaigofficial/InfinityNotepad/releases/latest/download/InfinityNotepad-linux-x64.tar.gz"
-    [ -n "${tag}" ] || tag="$(latest_release_tag zawarbaigofficial/InfinityNotepad)"
-    digest=""
-  fi
-  case "${url}" in
-    https://github.com/zawarbaigofficial/InfinityNotepad/releases/download/*) ;;
-    *)
-      log "no trusted x86_64 archive URL in the InfinityNotepad releases; skipping"
-      return 0
-      ;;
-  esac
+  local src="${APPS_DIR}/src/infinity-notepad"
+  clone_source "https://github.com/zawarbaigofficial/InfinityNotepad.git" "${src}"
 
-  mkdir -p "${APPS_DIR}"
-  local tarball="${APPS_DIR}/infinity-notepad.tar.gz" work="${APPS_DIR}/infinity-notepad-extract"
-  log "downloading Infinity Notepad ${tag}"
-  if ! curl --proto "=https" --proto-redir "=https" -fL --retry 3 --retry-delay 2 -o "${tarball}" "${url}"; then
-    log "download failed; skipping Infinity Notepad"
+  local target="${APPS_DIR}/infinity-notepad-target"
+  log "building Infinity Notepad (Helix, Rust)"
+  if ! CARGO_TARGET_DIR="${target}" cargo build --release --manifest-path "${src}/Cargo.toml"; then
+    log "Infinity Notepad build failed; skipping"
     return 0
   fi
-  if ! verify_sha256 "${tarball}" "${digest:-}" "Infinity Notepad"; then
-    rm -f "${tarball}"
-    return 0
-  fi
-  rm -rf "${work}" "${dest}"
-  mkdir -p "${work}"
-  if ! tar --no-same-owner -xzf "${tarball}" -C "${work}"; then
-    log "cannot extract Infinity Notepad archive; skipping"
-    rm -rf "${work}" "${tarball}"
-    return 0
-  fi
-  local bin
-  bin="$(find "${work}" -type f -name infinity-notepad -perm -u+x | head -n1)"
+
+  local bin=""
+  for candidate in "${target}/release/hx" "${target}/release/infinity-notepad"; do
+    if [ -x "${candidate}" ]; then
+      bin="${candidate}"
+      break
+    fi
+  done
   if [ -z "${bin}" ]; then
-    log "unexpected Infinity Notepad archive layout; skipping"
-    rm -rf "${work}" "${tarball}"
+    log "built Infinity Notepad binary not found; skipping"
     return 0
   fi
+  if [ ! -d "${src}/runtime" ]; then
+    log "Infinity Notepad runtime directory missing; skipping"
+    return 0
+  fi
+
+  rm -rf "${dest}"
   mkdir -p "${dest}"
   cp "${bin}" "${dest}/infinity-notepad"
   chmod 0755 "${dest}/infinity-notepad"
-  local dir
-  dir="$(dirname "${bin}")"
-  [ -f "${dir}/infinity-notepad.png" ] && cp "${dir}/infinity-notepad.png" "${dest}/infinity-notepad.png"
-  [ -f "${dir}/infinity-notepad.desktop" ] && cp "${dir}/infinity-notepad.desktop" "${dest}/infinity-notepad.desktop"
-  printf '%s\n' "${tag}" > "${dest}/version"
-  rm -rf "${work}" "${tarball}"
-  log "Infinity Notepad ${tag} ready in ${dest}"
+  cp -a "${src}/runtime" "${dest}/runtime"
+  printf '%s\n' "source-$(short_rev "${src}")" > "${dest}/version"
+  log "Infinity Notepad ready in ${dest}"
 }
 
 # Zorin OS themes, icons and cursor data from the Zorin OS GitHub organization.
@@ -361,8 +297,7 @@ fetch_infinity_notepad
 fetch_zorin_themes
 
 missing=()
-[ -x "${APPS_DIR}/infinity-task-manager/AppRun" ] || \
-  [ -x "${APPS_DIR}/infinity-task-manager/usr/bin/infinity-task-manager" ] || \
+[ -x "${APPS_DIR}/infinity-task-manager/usr/bin/infinity-task-manager" ] || \
   missing+=(infinity-task-manager)
 [ -x "${APPS_DIR}/infinity-file-manager/infinity-file-manager" ] || missing+=(infinity-file-manager)
 [ -x "${APPS_DIR}/infinity-notepad/infinity-notepad" ] || missing+=(infinity-notepad)

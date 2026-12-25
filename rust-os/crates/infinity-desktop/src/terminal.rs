@@ -8,6 +8,7 @@
 #![allow(float_literal_f32_fallback)]
 
 use std::env;
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -24,6 +25,110 @@ use crate::theme;
 
 const HEADER_H: f32 = 38.0;
 const TOOLBAR_H: f32 = 44.0;
+
+const DEFAULT_FONT_SIZE: f32 = 14.0;
+const DEFAULT_FG: &str = "#4DFF7C";
+const DEFAULT_BG: &str = "#05120A";
+
+const TEXT_COLORS: [(&str, &str); 4] = [
+    ("Green", "#4DFF7C"),
+    ("Red", "#FF6B6B"),
+    ("White", "#E8F0EA"),
+    ("Cyan", "#63E2FF"),
+];
+
+const BG_COLORS: [(&str, &str); 4] = [
+    ("Forest", "#05120A"),
+    ("Black", "#0B0B0D"),
+    ("Navy", "#0B1220"),
+    ("Plum", "#140B1E"),
+];
+
+/// Terminal look persisted in `settings.conf` (`terminal_font_size`,
+/// `terminal_fg`, `terminal_bg`).
+#[derive(Clone)]
+struct TerminalPrefs {
+    font_size: f32,
+    fg: String,
+    bg: String,
+}
+
+impl Default for TerminalPrefs {
+    fn default() -> Self {
+        Self {
+            font_size: DEFAULT_FONT_SIZE,
+            fg: DEFAULT_FG.to_string(),
+            bg: DEFAULT_BG.to_string(),
+        }
+    }
+}
+
+fn parse_hex_color(text: &str) -> Option<Color32> {
+    let hex = text.trim().trim_start_matches('#');
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+    Some(Color32::from_rgb(r, g, b))
+}
+
+fn load_terminal_prefs() -> TerminalPrefs {
+    let mut prefs = TerminalPrefs::default();
+    if let Ok(text) = fs::read_to_string(crate::system::config_file()) {
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "terminal_font_size" => {
+                    if let Ok(size) = value.parse::<f32>() {
+                        prefs.font_size = size.clamp(9.0, 32.0);
+                    }
+                }
+                "terminal_fg" if parse_hex_color(value).is_some() => {
+                    prefs.fg = value.to_string();
+                }
+                "terminal_bg" if parse_hex_color(value).is_some() => {
+                    prefs.bg = value.to_string();
+                }
+                _ => {}
+            }
+        }
+    }
+    prefs
+}
+
+fn save_terminal_prefs(prefs: &TerminalPrefs) {
+    let path = crate::system::config_file();
+    let existing = fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = existing
+        .lines()
+        .filter(|line| {
+            let key = line.split_once('=').map(|(k, _)| k.trim()).unwrap_or("");
+            !matches!(key, "terminal_font_size" | "terminal_fg" | "terminal_bg")
+        })
+        .map(str::to_string)
+        .collect();
+    lines.push(format!("terminal_font_size={:.0}", prefs.font_size));
+    lines.push(format!("terminal_fg={}", prefs.fg));
+    lines.push(format!("terminal_bg={}", prefs.bg));
+    let mut out = lines.join("\n");
+    out.push('\n');
+    if let Some(parent) = Path::new(&path).parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let tmp = format!("{path}.tmp");
+    if fs::write(&tmp, out).is_ok() {
+        let _ = fs::rename(&tmp, &path);
+    }
+    crate::log(&format!(
+        "terminal settings saved: font={:.0} fg={} bg={}",
+        prefs.font_size, prefs.fg, prefs.bg
+    ));
+}
 
 struct Tab {
     id: u64,
@@ -46,6 +151,7 @@ pub struct InfinityTerminal {
     next_id: u64,
     tx: Sender<(u64, PtyEvent)>,
     rx: Receiver<(u64, PtyEvent)>,
+    prefs: TerminalPrefs,
 }
 
 impl InfinityTerminal {
@@ -63,6 +169,7 @@ impl InfinityTerminal {
             next_id: 1,
             tx,
             rx,
+            prefs: load_terminal_prefs(),
         }
     }
 
@@ -242,8 +349,14 @@ impl InfinityTerminal {
         let mut copied = false;
         let mut pasted = false;
         let mut restore_from_max = false;
+        let mut new_prefs = self.prefs.clone();
+        let mut save_prefs = false;
+        let viewport_bg = parse_hex_color(&self.prefs.bg).unwrap_or(theme::TERMINAL_BG);
 
         let tabs = &mut self.tabs;
+        let self_font_size = self.prefs.font_size;
+        let self_fg = self.prefs.fg.clone();
+        let self_bg = self.prefs.bg.clone();
         let active = self.active;
         let maximized = self.maximized;
         let settings_open = self.settings_open;
@@ -746,7 +859,7 @@ impl InfinityTerminal {
                         let bp = ui.painter().clone();
                         bp.rect_filled(body_rect, Rounding::ZERO, theme::SURFACE);
                         let viewport_rect = body_rect.shrink2(Vec2::new(12.0, 10.0));
-                        bp.rect_filled(viewport_rect, Rounding::same(8.0), theme::TERMINAL_BG);
+                        bp.rect_filled(viewport_rect, Rounding::same(8.0), viewport_bg);
                         bp.rect_stroke(
                             viewport_rect,
                             Rounding::same(8.0),
@@ -767,11 +880,11 @@ impl InfinityTerminal {
                             if let Some(tab) = tabs.get_mut(active) {
                                 if let Some(backend) = tab.backend.as_mut() {
                                     let font = TerminalFont::new(FontSettings {
-                                        font_type: FontId::monospace(14.0),
+                                        font_type: FontId::monospace(self_font_size),
                                     });
                                     let view = TerminalView::new(&mut child, backend)
                                         .set_focus(focus)
-                                        .set_theme(terminal_theme())
+                                        .set_theme(terminal_theme(&self_fg, &self_bg))
                                         .set_font(font)
                                         .set_size(inner_rect.size());
                                     child.add(view);
@@ -800,8 +913,8 @@ impl InfinityTerminal {
                         // Settings popover inside the terminal window.
                         if settings_open {
                             let panel = Rect::from_min_size(
-                                Pos2::new(viewport_rect.right() - 286.0, viewport_rect.top() + 12.0),
-                                Vec2::new(272.0, 162.0),
+                                Pos2::new(viewport_rect.right() - 302.0, viewport_rect.top() + 12.0),
+                                Vec2::new(288.0, 256.0),
                             );
                             bp.add(egui::epaint::Shadow {
                                 offset: Vec2::new(0.0, 6.0),
@@ -816,35 +929,96 @@ impl InfinityTerminal {
                                 Rounding::same(10.0),
                                 Stroke::new(1.0, theme::BORDER_STRONG),
                             );
-                            bp.text(
-                                panel.left_top() + Vec2::new(14.0, 16.0),
-                                Align2::LEFT_CENTER,
-                                "Infinity Terminal",
-                                FontId::proportional(13.5),
-                                theme::TEXT,
+                            let mut popup = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(panel.shrink(12.0))
+                                    .layout(egui::Layout::top_down(egui::Align::LEFT)),
                             );
-                            let lines = [
-                                "Shell: $SHELL (fallback /bin/bash)",
-                                "TERM=xterm-256color  |  Font: 14 px",
-                                "New tab: Ctrl+Shift+T",
-                                "Close tab: Ctrl+Shift+W",
-                                "Copy: Ctrl+Shift+C  |  Paste: Ctrl+Shift+V",
-                                "Select text with the mouse to copy lines.",
-                            ];
-                            for (i, line) in lines.iter().enumerate() {
-                                bp.text(
-                                    panel.left_top() + Vec2::new(14.0, 42.0 + i as f32 * 19.0),
-                                    Align2::LEFT_CENTER,
-                                    *line,
-                                    FontId::proportional(11.5),
-                                    theme::TEXT_DIM,
-                                );
+                            popup.label(
+                                egui::RichText::new("Infinity Terminal")
+                                    .size(13.5)
+                                    .color(theme::TEXT),
+                            );
+                            popup.label(
+                                egui::RichText::new("Saved in ~/.config/infinity-desktop/settings.conf")
+                                    .size(10.5)
+                                    .color(theme::TEXT_DIM),
+                            );
+                            let slider = popup.add(
+                                egui::Slider::new(&mut new_prefs.font_size, 9.0..=32.0)
+                                    .step_by(1.0)
+                                    .text("Font size"),
+                            );
+                            if slider.changed() || slider.drag_stopped() {
+                                save_prefs = true;
                             }
+                            popup.label(
+                                egui::RichText::new("Text colour").size(11.5).color(theme::TEXT_DIM),
+                            );
+                            popup.horizontal_wrapped(|ui| {
+                                for (name, hex) in TEXT_COLORS {
+                                    let selected = new_prefs.fg.eq_ignore_ascii_case(hex);
+                                    let swatch = parse_hex_color(hex).unwrap_or(theme::TEXT);
+                                    let button = ui.add(
+                                        egui::Button::new(egui::RichText::new(name).size(11.5))
+                                            .fill(if selected { theme::ACTIVE } else { theme::SURFACE })
+                                            .stroke(Stroke::new(
+                                                if selected { 2.0 } else { 1.0 },
+                                                if selected { swatch } else { theme::BORDER },
+                                            )),
+                                    );
+                                    if button.clicked() && !selected {
+                                        new_prefs.fg = hex.to_string();
+                                        save_prefs = true;
+                                    }
+                                }
+                            });
+                            popup.label(
+                                egui::RichText::new("Background colour").size(11.5).color(theme::TEXT_DIM),
+                            );
+                            popup.horizontal_wrapped(|ui| {
+                                for (name, hex) in BG_COLORS {
+                                    let selected = new_prefs.bg.eq_ignore_ascii_case(hex);
+                                    let swatch = parse_hex_color(hex).unwrap_or(theme::CANVAS);
+                                    let button = ui.add(
+                                        egui::Button::new(
+                                            egui::RichText::new(name).size(11.5).color(theme::TEXT),
+                                        )
+                                        .fill(swatch)
+                                        .stroke(Stroke::new(
+                                            if selected { 2.0 } else { 1.0 },
+                                            if selected { theme::ACCENT_CYAN } else { theme::BORDER },
+                                        )),
+                                    );
+                                    if button.clicked() && !selected {
+                                        new_prefs.bg = hex.to_string();
+                                        save_prefs = true;
+                                    }
+                                }
+                            });
+                            if popup
+                                .add(egui::Button::new(egui::RichText::new("Reset to default").size(11.5)))
+                                .clicked()
+                            {
+                                new_prefs = TerminalPrefs::default();
+                                save_prefs = true;
+                            }
+                            popup.label(
+                                egui::RichText::new(
+                                    "New tab: Ctrl+Shift+T  |  Close: Ctrl+Shift+W\nCopy: Ctrl+Shift+C  |  Paste: Ctrl+Shift+V",
+                                )
+                                .size(10.5)
+                                .color(theme::TEXT_DIM),
+                            );
                         }
                     });
             });
 
         // Apply queued UI actions.
+        if save_prefs {
+            self.prefs = new_prefs;
+            save_terminal_prefs(&self.prefs);
+        }
         if let Some(index) = switch_tab {
             self.active = index;
         }
@@ -956,14 +1130,17 @@ fn read_clipboard() -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-fn terminal_theme() -> TerminalTheme {
+fn terminal_theme(fg: &str, bg: &str) -> TerminalTheme {
     // Infinity Terminal "pro Linux" look: dark background and a green
-    // foreground, so every plain command output is green.
+    // foreground, so every plain command output is green. The foreground and
+    // background can be changed in the Settings popover / settings.conf.
+    let fg = if parse_hex_color(fg).is_some() { fg } else { DEFAULT_FG };
+    let bg = if parse_hex_color(bg).is_some() { bg } else { DEFAULT_BG };
     let palette = ColorPalette {
-        foreground: String::from("#4DFF7C"),
-        background: String::from("#05120A"),
+        foreground: fg.to_string(),
+        background: bg.to_string(),
         black: String::from("#0A1F12"),
-        red: String::from("#FF6B6B"),
+        red: String::from("#FF4D4D"),
         green: String::from("#4DFF7C"),
         yellow: String::from("#FFE066"),
         blue: String::from("#6BCBFF"),
@@ -971,17 +1148,17 @@ fn terminal_theme() -> TerminalTheme {
         cyan: String::from("#5CF2D6"),
         white: String::from("#9BFFB8"),
         bright_black: String::from("#2E7D4F"),
-        bright_red: String::from("#FF8A8A"),
+        bright_red: String::from("#FF8080"),
         bright_green: String::from("#7CFF9E"),
         bright_yellow: String::from("#FFF29B"),
         bright_blue: String::from("#9ADDFF"),
         bright_magenta: String::from("#DCC0FF"),
         bright_cyan: String::from("#9BFFEE"),
         bright_white: String::from("#D2FFE0"),
-        bright_foreground: Some(String::from("#7CFF9E")),
+        bright_foreground: Some(fg.to_string()),
         dim_foreground: String::from("#3FAF63"),
         dim_black: String::from("#0A1F12"),
-        dim_red: String::from("#9E4A4A"),
+        dim_red: String::from("#A33C3C"),
         dim_green: String::from("#3FAF63"),
         dim_yellow: String::from("#9E8A3A"),
         dim_blue: String::from("#3F7F9E"),

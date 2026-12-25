@@ -87,13 +87,13 @@ struct Grid {
 
 impl Grid {
     fn new(screen: Rect, count: usize) -> Self {
-        // Leave a small margin on every side and keep the last icon row clear
-        // of the taskbar strip so labels are never clipped at the bottom.
-        let left = screen.left() + 18.0;
-        let top = screen.top() + 20.0;
-        let cell_w = 112.0;
-        let cell_h = 108.0;
-        let avail_h = (screen.height() - TASKBAR_H - 20.0 - 24.0).max(cell_h);
+        // Leave a margin on every side and keep the last icon row (including
+        // a two-line label) clear of the taskbar strip.
+        let left = screen.left() + 20.0;
+        let top = screen.top() + 24.0;
+        let cell_w = 116.0;
+        let cell_h = 120.0;
+        let avail_h = (screen.height() - TASKBAR_H - 24.0 - 20.0).max(cell_h);
         let rows = ((avail_h / cell_h).floor() as usize).max(1);
         let cols = ((count + rows - 1) / rows).max(1);
         Self {
@@ -114,7 +114,7 @@ impl Grid {
                 self.left + col as f32 * self.cell_w,
                 self.top + row as f32 * self.cell_h,
             ),
-            Vec2::new(96.0, 96.0),
+            Vec2::new(100.0, 104.0),
         )
     }
 
@@ -317,20 +317,42 @@ impl DesktopApp {
             );
         }
         let icon_rect = Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.top() + 32.0),
+            Pos2::new(rect.center().x, rect.top() + 30.0),
             Vec2::splat(54.0),
         );
         let tex = self
             .icons
             .texture(ui.ctx(), app.icon, icon_px(ui.ctx(), icon_rect));
         paint_icon(ui, icon_rect, tex.as_ref(), app.icon);
-        paint_label_shadow(
-            &painter,
-            Pos2::new(rect.center().x, rect.bottom() - 15.0),
-            app.name,
-            FontId::proportional(11.5),
-            Color32::from_rgb(0xF4, 0xF7, 0xFD),
+        // Soft dark pill + shadow so white labels stay readable on bright
+        // wallpapers (for example Sunset). Long names wrap to a second line
+        // inside the cell instead of being clipped.
+        let label_font = FontId::proportional(11.5);
+        let galley = painter.layout(
+            app.name.to_string(),
+            label_font,
+            Color32::WHITE,
+            rect.width() - 10.0,
         );
+        let label_pos = Pos2::new(
+            rect.center().x,
+            rect.bottom() - 8.0 - galley.size().y * 0.5,
+        );
+        let pill = Rect::from_center_size(
+            label_pos,
+            Vec2::new(
+                (galley.size().x + 12.0).min(rect.width() + 4.0),
+                galley.size().y + 4.0,
+            ),
+        );
+        painter.rect_filled(pill, Rounding::same(5.0), Color32::from_black_alpha(130));
+        let text_top_left = label_pos - galley.size() * 0.5;
+        painter.galley(
+            text_top_left + Vec2::new(0.0, 1.0),
+            galley.clone(),
+            Color32::from_black_alpha(190),
+        );
+        painter.galley(text_top_left, galley, Color32::from_rgb(0xF4, 0xF7, 0xFD));
         if resp.clicked() {
             self.context_menu = None;
             self.selected_icon = Some(app.id);

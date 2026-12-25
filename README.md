@@ -16,12 +16,12 @@ Inside the terminal `sudo apt update`, `sudo apt upgrade` and
 | **Infinity Desktop** | Native Rust desktop background (egui/eframe): wallpapers, accent colours, shortcuts with drag-and-drop, desktop context menu. Runs as an always-on-bottom window so apps always open above it | `rust-os/crates/infinity-desktop` (`infinity-desktop`) |
 | **Infinity Panel** | Always-on-top taskbar and its popup windows: Start menu, quick settings, Wi-Fi/Ethernet panel, per-window menu, toasts and **This PC** (disks and partitions with mount/unmount/open) | `rust-os/crates/infinity-desktop` (`infinity-panel`) |
 | **Infinity Terminal** | Real compositor-managed Wayland window with tabs, a real PTY (`xterm-256color`), copy/paste, snap/maximize/Alt+Tab, green "pro Linux" palette and prompt `user@Infinitylinux` | `rust-os/crates/infinity-desktop` + vendored `egui_term` |
-| **Infinity File Manager** | Modern two-pane file manager (Rust + Slint) | [zawarbaigofficial/Infinity-File-Manager](https://github.com/zawarbaigofficial/Infinity-File-Manager) |
+| **Infinity File Manager** | Modern tabbed file manager with split view, previews and embedded terminal (Rust + GTK3) | [zawarbaigofficial/Infinity-File-Manager](https://github.com/zawarbaigofficial/Infinity-File-Manager) |
 | **Brave Browser** | Default web browser | [brave/brave-browser](https://github.com/brave/brave-browser) |
-| **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage. Opens in a window with `Ctrl+Shift+Esc` and auto-updates from its GitHub releases | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
+| **Infinity Task Manager** | System monitor with processes, performance, startup apps, services and disk usage (Rust + GTK4/libadwaita). Opens in a window with `Ctrl+Shift+Esc` | [zawarbaigofficial/Infinity-Task-Manager](https://github.com/zawarbaigofficial/Infinity-Task-Manager) |
 | **Infinity Settings** | Real settings app: system, themes/icons/cursors/accent with live system-wide sync, collapsible sidebar, network, devices, apps, accounts, time/language, keyboard, mouse/touchpad, privacy, firewall and Ubuntu updates | `rust-os/crates/infinity-control` |
 | **Software** | Ubuntu's GNOME Software center for `.deb` (APT/PackageKit) and Flatpak (Flathub) packages. Snap is not supported. | `gnome-software` (Ubuntu package) |
-| **Infinity Notepad** | Lightweight default text editor with GitHub release auto-update | [zawarbaigofficial/InfinityNotepad](https://github.com/zawarbaigofficial/InfinityNotepad) |
+| **Infinity Notepad** | Default text editor (Helix fork, Rust), opened in an Infinity Terminal window | [zawarbaigofficial/InfinityNotepad](https://github.com/zawarbaigofficial/InfinityNotepad) |
 | **Screenshot** | Wayland screen capture with `grim` to `Pictures` in your home folder (Print key or desktop menu) | `grim` + `desktop/infinity-screenshot.sh` |
 | **NetworkManager** | Real Wi-Fi/Ethernet connections from Ubuntu 26.04 LTS, used by the desktop panel and Settings | Ubuntu package |
 | **Install Infinity OS** | Disk installer (language, keyboard, timezone, hostname, user, password, sudo, partitioning with automatic mode or cfdisk, GRUB UEFI/BIOS) | `rust-os/desktop/infinity-install.sh` |
@@ -146,9 +146,11 @@ The script does five things:
    squashfs, overlay, loop).
 5. Writes the hybrid BIOS + UEFI ISO with Limine and `xorriso`.
 
-The fetch script clones and builds **Infinity File Manager** from GitHub,
-extracts the latest **Infinity Task Manager** AppImage and unpacks the **Brave Browser**
-Debian package into `build/apps`. Useful settings: `ISO_NAME`, `DISTRO_SUITE`,
+The fetch script clones and builds **Infinity Task Manager**, **Infinity File
+Manager** and **Infinity Notepad** from their latest source code on GitHub, and
+unpacks the **Brave Browser** Debian package into `build/apps`. Infinity Task
+Manager needs the Ubuntu 26.04 GTK4/libadwaita dev stack; the script builds it
+in an `ubuntu:26.04` container through docker when the host lacks it. Useful settings: `ISO_NAME`, `DISTRO_SUITE`,
 `MIRROR`, `APPS_DIR`, `SKIP_RUST_BUILD=1`, `SKIP_ROOTFS=1`.
 
 ## Test the ISO in QEMU
@@ -203,13 +205,14 @@ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
 ## Notes about the upstream projects
 
-- **Infinity File Manager** is a Linux-only Rust + Slint application. The build
-  script installs it with the Slint software renderer so it works on the
-  Pixman-only live session.
-- **Infinity Task Manager** is packaged from its latest release AppImage
-  (WebKitGTK and GTK 3 are bundled inside the AppImage). At runtime a small
-  helper checks GitHub for a newer release and updates it in the background.
+- **Infinity File Manager** is a Linux-only Rust + GTK3 application, built
+  from the upstream source code at ISO build time.
+- **Infinity Task Manager** is a Rust + GTK4/libadwaita application, built
+  from the upstream source code at ISO build time (meson + cargo).
   `Ctrl+Shift+Esc` opens it from the desktop and from any labwc window.
+- **Infinity Notepad** is the Helix editor fork (terminal UI, Rust), built from
+  source at ISO build time. Its launcher opens it inside an Infinity Terminal
+  window.
 - **Brave Browser** is extracted from the official Brave Debian package and set
   as the default browser for `http`, `https` and `text/html`.
 - **NetworkManager** is started by the live session; the desktop panel and

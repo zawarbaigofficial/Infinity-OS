@@ -1111,111 +1111,126 @@ impl PromptApp {
                         .color(TEXT_DIM),
                 );
                 ui.add_space(10.0);
-                card(ui, "Request", |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(&self.message).size(14.0).strong(),
-                        )
-                        .wrap(),
-                    );
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new("Action").size(11.5).color(TEXT_DIM));
-                        ui.label(egui::RichText::new(&self.action_id).monospace().size(11.5));
-                    });
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(self.subject_text())
-                                .size(11.5)
-                                .color(TEXT_DIM),
-                        )
-                        .wrap(),
-                    );
-                });
-                card(ui, "Account", |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("User");
-                        egui::ComboBox::from_id_salt("polkit-account")
-                            .selected_text(self.accounts[self.selected].name.clone())
-                            .width(250.0)
-                            .show_ui(ui, |ui| {
-                                for (index, account) in self.accounts.iter().enumerate() {
-                                    if ui
-                                        .selectable_label(
-                                            index == self.selected,
-                                            format!("{} (uid {})", account.name, account.uid),
-                                        )
-                                        .clicked()
-                                    {
-                                        new_selected = Some(index);
-                                    }
-                                }
-                            });
-                    });
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new(&self.prompt_text).size(12.5));
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut self.password)
-                            .password(true)
-                            .hint_text("Password")
-                            .desired_width(f32::INFINITY),
-                    );
-                    if self.focus_password {
-                        response.request_focus();
-                        self.focus_password = false;
-                    }
-                    if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        submit_now = true;
-                    }
-                    if let Some(err) = &self.error {
-                        ui.add_space(4.0);
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(err)
-                                    .size(12.0)
-                                    .color(egui::Color32::from_rgb(0xFF, 0x8A, 0x80)),
-                            )
-                            .wrap(),
-                        );
-                    }
-                    if let Some(info) = &self.info {
-                        ui.add_space(4.0);
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(info).size(11.5).color(TEXT_DIM),
-                            )
-                            .wrap(),
-                        );
-                    }
-                    ui.add_space(10.0);
-                    let busy = self.busy;
-                    ui.horizontal(|ui| {
-                        if busy {
-                            ui.spinner();
-                            ui.label(
-                                egui::RichText::new("Authenticating...")
-                                    .size(12.0)
-                                    .color(TEXT_DIM),
+                // Keep Cancel / Authenticate pinned at the bottom. The request
+                // and account content scrolls when a long message or PAM error
+                // makes the dialog taller than its window.
+                const FOOTER_H: f32 = 68.0;
+                let scroll_h = (ui.available_height() - FOOTER_H).max(120.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("polkit-scroll")
+                    .auto_shrink([false, false])
+                    .max_height(scroll_h)
+                    .show(ui, |ui| {
+                        card(ui, "Request", |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&self.message).size(14.0).strong(),
+                                )
+                                .wrap(),
                             );
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if primary_button(ui, "Authenticate", !busy) {
+                            ui.add_space(6.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(egui::RichText::new("Action").size(11.5).color(TEXT_DIM));
+                                ui.label(
+                                    egui::RichText::new(&self.action_id).monospace().size(11.5),
+                                );
+                            });
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(self.subject_text())
+                                        .size(11.5)
+                                        .color(TEXT_DIM),
+                                )
+                                .wrap(),
+                            );
+                        });
+                        card(ui, "Account", |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("User");
+                                egui::ComboBox::from_id_salt("polkit-account")
+                                    .selected_text(self.accounts[self.selected].name.clone())
+                                    .width(250.0)
+                                    .show_ui(ui, |ui| {
+                                        for (index, account) in self.accounts.iter().enumerate() {
+                                            if ui
+                                                .selectable_label(
+                                                    index == self.selected,
+                                                    format!("{} (uid {})", account.name, account.uid),
+                                                )
+                                                .clicked()
+                                            {
+                                                new_selected = Some(index);
+                                            }
+                                        }
+                                    });
+                            });
+                            ui.add_space(6.0);
+                            ui.label(egui::RichText::new(&self.prompt_text).size(12.5));
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut self.password)
+                                    .password(true)
+                                    .hint_text("Password")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if self.focus_password {
+                                response.request_focus();
+                                self.focus_password = false;
+                            }
+                            if response.lost_focus()
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                            {
                                 submit_now = true;
                             }
-                            if button(ui, "Cancel") {
-                                cancel_now = true;
+                            if let Some(err) = &self.error {
+                                ui.add_space(4.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(err)
+                                            .size(12.0)
+                                            .color(egui::Color32::from_rgb(0xFF, 0x8A, 0x80)),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                            if let Some(info) = &self.info {
+                                ui.add_space(4.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(info).size(11.5).color(TEXT_DIM),
+                                    )
+                                    .wrap(),
+                                );
                             }
                         });
                     });
-                    ui.add_space(2.0);
-                    ui.label(
-                        egui::RichText::new(
-                            "Your password goes only to the system PolicyKit helper and is never saved or logged.",
-                        )
-                        .size(11.0)
-                        .color(TEXT_DIM),
-                    );
+                ui.add_space(6.0);
+                let busy = self.busy;
+                ui.horizontal(|ui| {
+                    if busy {
+                        ui.spinner();
+                        ui.label(
+                            egui::RichText::new("Authenticating...")
+                                .size(12.0)
+                                .color(TEXT_DIM),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if primary_button(ui, "Authenticate", !busy) {
+                            submit_now = true;
+                        }
+                        if button(ui, "Cancel") {
+                            cancel_now = true;
+                        }
+                    });
                 });
+                ui.add_space(2.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Your password goes only to the system PolicyKit helper and is never saved or logged.",
+                    )
+                    .size(11.0)
+                    .color(TEXT_DIM),
+                );
             });
 
         if let Some(index) = new_selected {
@@ -1291,8 +1306,8 @@ fn run_prompt() -> i32 {
         viewport: egui::ViewportBuilder::default()
             .with_title("Authentication Required")
             .with_app_id("infinity-polkit-agent")
-            .with_inner_size([460.0, 420.0])
-            .with_min_inner_size([420.0, 320.0])
+            .with_inner_size([480.0, 540.0])
+            .with_min_inner_size([420.0, 380.0])
             .with_resizable(false),
         ..Default::default()
     };

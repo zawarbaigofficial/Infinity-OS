@@ -157,13 +157,14 @@ prepare_labwc_config() {
   NETWORK_H=438
   X_NETWORK=$(( SCREEN_W - NETWORK_W - 14 ))
   Y_NETWORK=$(( Y_TASKBAR - 12 - NETWORK_H ))
-  Y_WINDOWMENU=$(( Y_TASKBAR - 170 ))
+  Y_WINDOWMENU=$(( Y_TASKBAR - 12 - 236 ))
+  Y_WINDOWPICK=$(( Y_TASKBAR - 12 - 340 ))
   X_TOAST=$(( SCREEN_W - 360 - 14 ))
   Y_TOAST=$(( Y_TASKBAR - 10 - 54 ))
     X_DRIVES=$(( (SCREEN_W - 440) / 2 ))
-  Y_DRIVES=$(( Y_TASKBAR - 12 - 380 ))
-  POLKIT_W=460
-  POLKIT_H=420
+  Y_DRIVES=$(( Y_TASKBAR - 12 - 460 ))
+  POLKIT_W=480
+  POLKIT_H=540
   X_POLKIT=$(( (SCREEN_W - POLKIT_W) / 2 ))
   Y_POLKIT=$(( (SCREEN_H - TASKBAR_H - POLKIT_H) / 2 ))
   # Keep popups on screen on small displays.
@@ -171,6 +172,8 @@ prepare_labwc_config() {
   [ "$Y_QUICK" -lt 0 ] && Y_QUICK=0
   [ "$Y_NETWORK" -lt 0 ] && Y_NETWORK=0
   [ "$Y_DRIVES" -lt 0 ] && Y_DRIVES=0
+  [ "$Y_WINDOWMENU" -lt 0 ] && Y_WINDOWMENU=0
+  [ "$Y_WINDOWPICK" -lt 0 ] && Y_WINDOWPICK=0
   [ "$Y_POLKIT" -lt 0 ] && Y_POLKIT=0
   [ "$X_POLKIT" -lt 0 ] && X_POLKIT=0
   [ "$X_QUICK" -lt 0 ] && X_QUICK=0
@@ -194,6 +197,7 @@ prepare_labwc_config() {
     -e "s/@X_NETWORK@/${X_NETWORK}/g" -e "s/@Y_NETWORK@/${Y_NETWORK}/g" \
     -e "s/@NETWORK_W@/${NETWORK_W}/g" -e "s/@NETWORK_H@/${NETWORK_H}/g" \
     -e "s/@Y_WINDOWMENU@/${Y_WINDOWMENU}/g" \
+    -e "s/@Y_WINDOWPICK@/${Y_WINDOWPICK}/g" \
     -e "s/@X_TOAST@/${X_TOAST}/g" -e "s/@Y_TOAST@/${Y_TOAST}/g" \
     -e "s/@X_DRIVES@/${X_DRIVES}/g" -e "s/@Y_DRIVES@/${Y_DRIVES}/g" \
     -e "s/@X_POLKIT@/${X_POLKIT}/g" -e "s/@Y_POLKIT@/${Y_POLKIT}/g" \
@@ -250,6 +254,23 @@ if [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
   log "session bus ready (${DBUS_SESSION_BUS_ADDRESS})"
 else
   log "warning: session bus socket missing: $(cat /tmp/session-dbus.log 2>/dev/null | tr '\n' ' ')"
+fi
+
+# Keep libadwaita apps (GNOME Software) in the same dark/light mode as the
+# Infinity shell. Infinity Settings writes color-scheme when the mode is
+# applied; this restores it at login from the saved theme_mode.
+if [ -S "${XDG_RUNTIME_DIR}/bus" ] && command -v gsettings >/dev/null 2>&1; then
+  THEME_MODE="$(sed -n 's/^theme_mode=//p' "${DESKTOP_HOME}/.config/infinity-desktop/settings.conf" 2>/dev/null | head -n1)"
+  if [ "$THEME_MODE" = "light" ]; then
+    COLOR_SCHEME="default"
+  else
+    COLOR_SCHEME="prefer-dark"
+  fi
+  if start_compositor_cmd gsettings set org.gnome.desktop.interface color-scheme "$COLOR_SCHEME" >/dev/null 2>&1; then
+    log "GTK color scheme synced (${COLOR_SCHEME})"
+  else
+    log "warning: could not set the GTK color scheme (${COLOR_SCHEME})"
+  fi
 fi
 
 # Notification daemon: serves org.freedesktop.Notifications on the session
@@ -356,6 +377,7 @@ if command -v NetworkManager >/dev/null 2>&1; then
       i=$((i + 1))
       sleep 0.3
     done
+    rfkill unblock all 2>/dev/null || true
     nmcli radio wifi on 2>/dev/null || true
     sleep 1
     timeout 10 nmcli device wifi rescan >/dev/null 2>&1 || true
@@ -503,26 +525,35 @@ if [ ! -d /usr/share/X11/xkb ]; then
   log "warning: /usr/share/X11/xkb is missing"
 fi
 
-# Renderer: the pixman software renderer works on every GPU, including old
-# Intel laptops where EGL cannot create a context. With pixman, Xwayland
-# must not try GLAMOR/GBM either; doing so crashed Xwayland on such laptops.
-# infinity.gl=1 asks for the GL renderer (on the kernel command line).
+# Renderer: auto-detect. When /dev/dri/renderD* exists, labwc and egui/eframe
+# use hardware EGL/DRM with the kernel driver and Mesa (Intel i915/xe, AMD
+# amdgpu/radeon, virtio, VMware, ...); no vendor-specific overrides. If EGL
+# cannot start, WLR_RENDERER_ALLOW_SOFTWARE lets wlroots fall back to pixman.
+# infinity.softgpu=1 forces the pixman software renderer and disables Xwayland
+# GLAMOR; infinity.gl=1 forces the hardware path on the kernel command line.
 CMDLINE="$(cat /proc/cmdline 2>/dev/null || true)"
 export WLR_RENDERER_ALLOW_SOFTWARE=1
-export LIBGL_ALWAYS_SOFTWARE=1
-export WLR_NO_HARDWARE_CURSORS=1
-if echo " ${CMDLINE} " | grep -qE ' infinity\.gl=1 '; then
-  unset WLR_RENDERER
-  unset XWAYLAND_NO_GLAMOR
-  log "using GL rendering (infinity.gl=1)"
-else
+use_software_renderer() {
   export WLR_RENDERER=pixman
   export XWAYLAND_NO_GLAMOR=1
-  if echo " ${CMDLINE} " | grep -qE ' infinity\.softgpu=1 '; then
-    log "using software rendering (safe GPU mode)"
-  else
-    log "using software rendering (pixman)"
-  fi
+  export LIBGL_ALWAYS_SOFTWARE=1
+  export WLR_NO_HARDWARE_CURSORS=1
+}
+use_hardware_renderer() {
+  unset WLR_RENDERER XWAYLAND_NO_GLAMOR LIBGL_ALWAYS_SOFTWARE WLR_NO_HARDWARE_CURSORS
+}
+if echo " ${CMDLINE} " | grep -qE ' infinity\.softgpu=1 '; then
+  use_software_renderer
+  log "using software rendering (infinity.softgpu=1)"
+elif echo " ${CMDLINE} " | grep -qE ' infinity\.gl=1 '; then
+  use_hardware_renderer
+  log "using hardware rendering (infinity.gl=1)"
+elif ls /dev/dri/renderD[0-9]* >/dev/null 2>&1; then
+  use_hardware_renderer
+  log "using hardware rendering (EGL/DRM: $(ls /dev/dri/renderD[0-9]* 2>/dev/null | tr '\n' ' '))"
+else
+  use_software_renderer
+  log "using software rendering (no /dev/dri/renderD* node)"
 fi
 
 # Find the Wayland socket labwc created. Only the watchdog child gets
@@ -567,6 +598,7 @@ panel_watchdog() {
       }
     fi
     log "panel watchdog: starting infinity-panel (${wl_sock})"
+    echo "infinity-panel: panel watchdog starting (${wl_sock})" >> /tmp/infinity-desktop.log 2>/dev/null || true
     start_compositor_cmd env "WAYLAND_DISPLAY=${wl_sock}" infinity-panel \
       >>/tmp/infinity-desktop.log 2>&1 < /dev/null &
     panel_pid=$!
@@ -575,10 +607,51 @@ panel_watchdog() {
     # clear popup pid files so a stale popup never blocks a new taskbar
     rm -f "${XDG_RUNTIME_DIR}"/infinity-panel-*.pid 2>/dev/null || true
     log "panel watchdog: infinity-panel exited with status ${panel_rc}; restarting in 1 s"
+    echo "infinity-panel: panel watchdog: infinity-panel exited with status ${panel_rc}; restarting in 1 s" >> /tmp/infinity-desktop.log 2>/dev/null || true
     wl_sock=""
     sleep 1
   done
   log "panel watchdog: labwc is gone, stopping"
+}
+
+# Live boot detection mirrors infinity-lock's is_live_boot: root is the
+# initramfs overlay and the clean squashfs lower layer is mounted at
+# /mnt/live-ro. An installed system has neither.
+is_live_boot() {
+  [ -e /mnt/live-ro/usr/bin/infinity-session ] || return 1
+  awk '$2 == "/" && $3 == "overlay" { found = 1 } END { exit !found }' /proc/mounts 2>/dev/null
+}
+
+# Login gate: infinity-lock --login shows the welcome gate on the live image
+# (Enter or "Enter Desktop" enters the desktop without a password) and
+# requires PAM authentication on an installed system. Returns 0 to continue
+# to the desktop and non-zero to keep it off.
+run_login_gate() {
+  wl_sock="$1"
+  if ! command -v infinity-lock >/dev/null 2>&1; then
+    if is_live_boot; then
+      log "warning: infinity-lock is missing; live session continues without the welcome gate"
+      return 0
+    fi
+    log "error: infinity-lock is missing; refusing to start the desktop on an installed system without a login gate"
+    return 1
+  fi
+  log "login gate: waiting for the user (${wl_sock})"
+  start_compositor_cmd env "WAYLAND_DISPLAY=${wl_sock}" infinity-lock --login
+  gate_rc=$?
+  if [ "$gate_rc" = 0 ]; then
+    log "login gate: unlocked"
+    return 0
+  fi
+  if is_live_boot; then
+    # Fail safe only for the unmistakable live session (RAM overlay root and
+    # the squashfs lower layer): a PAM/compositor failure must not trap the
+    # live user, so continuing to the desktop is always allowed there.
+    log "warning: login gate failed (status ${gate_rc}) on the live image; continuing to the desktop"
+    return 0
+  fi
+  log "error: login gate failed (status ${gate_rc}); authentication is required on an installed system"
+  return 1
 }
 
 # Stop every Infinity desktop process (background, taskbar, popup windows).
@@ -621,13 +694,26 @@ run_compositor() {
         i=$((i + 1))
         sleep 0.1
       done
-      if [ -z "$wl_sock" ]; then
-        log "warning: labwc Wayland socket not found yet; panel watchdog will wait for it"
+      gate_rc=0
+      if [ -n "$wl_sock" ]; then
+        run_login_gate "$wl_sock" || gate_rc=$?
+      elif is_live_boot; then
+        log "warning: Wayland socket not found yet; live session continues without the welcome gate"
+      else
+        log "error: Wayland socket not found; not starting the desktop on an installed system without a login gate"
+        gate_rc=1
       fi
-      # Always start the watchdog: with an empty socket name it waits for
-      # the socket and then starts the taskbar exactly once.
-      panel_watchdog "$wl_sock" &
-      watchdog_pid=$!
+      if [ "$gate_rc" = 0 ]; then
+        # Always start the watchdog: with an empty socket name it waits for
+        # the socket and then starts the taskbar exactly once.
+        panel_watchdog "$wl_sock" &
+        watchdog_pid=$!
+      else
+        # Fail closed on an installed system: hide the autostarted desktop
+        # and keep the taskbar off until a login can happen.
+        pkill -x infinity-desktop 2>/dev/null || true
+        echo "Infinity OS could not show the login screen. Login is required on an installed system." > /dev/tty0 2>/dev/null || true
+      fi
     fi
     wait "$pid"
     rc=$?
@@ -636,6 +722,14 @@ run_compositor() {
     fi
     elapsed=$(( $(date +%s) - started ))
     while IFS= read -r line; do log "${name}: $line"; done < "$logfile"
+    # The cage login gate wrapper leaves this marker when the gate cannot run
+    # or fails on an installed system. Do not restart the compositor without
+    # a desktop: leave the console shell instead.
+    if [ -f "${XDG_RUNTIME_DIR}/infinity-login-failed" ]; then
+      rm -f "${XDG_RUNTIME_DIR}/infinity-login-failed" 2>/dev/null || true
+      log "login gate failed on an installed system; not starting the desktop"
+      return 1
+    fi
     if [ "$elapsed" -lt 15 ]; then
       fails=$((fails + 1))
     else
@@ -661,7 +755,14 @@ fi
 log "labwc unavailable or unstable, falling back to cage + infinity-desktop"
 stop_desktop
 if command -v cage >/dev/null 2>&1; then
-  run_compositor cage cage -s -- infinity-desktop || true
+  if command -v infinity-session-gate >/dev/null 2>&1; then
+    # Same login gate as labwc: infinity-session-gate runs infinity-lock
+    # --login inside cage and starts infinity-desktop only after unlock
+    # (live) or a successful PAM login (installed system).
+    run_compositor cage cage -s -- infinity-session-gate infinity-desktop || true
+  else
+    log "error: infinity-session-gate is missing; not starting the cage fallback without a login gate"
+  fi
 fi
 
 log "no compositor available; leaving a shell on the console"

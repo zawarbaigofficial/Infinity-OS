@@ -147,11 +147,15 @@ fn desktop_icon_name(app_id: &str) -> Option<String> {
     if id.is_empty() {
         return None;
     }
+    let home = crate::system::home_dir();
     let dirs = [
-        "/usr/share/applications",
-        "/usr/local/share/applications",
-        "/var/lib/flatpak/exports/share/applications",
+        "/usr/share/applications".to_string(),
+        "/usr/local/share/applications".to_string(),
+        "/var/lib/flatpak/exports/share/applications".to_string(),
+        format!("{home}/.local/share/applications"),
+        format!("{home}/.local/share/flatpak/exports/share/applications"),
     ];
+    let dirs: Vec<&str> = dirs.iter().map(String::as_str).collect();
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(dir) else {
             continue;
@@ -263,6 +267,36 @@ impl IconSet {
             }
         }
         let bytes = bytes.or_else(|| kind.bundled().map(|b| b.to_vec()))?;
+        self.make_texture(ctx, key, px, &bytes)
+    }
+
+    /// Texture for an icon name or path from a `.desktop` entry (`Icon=`).
+    /// Returns None when the file or theme icon does not exist.
+    pub fn texture_for_name(
+        &mut self,
+        ctx: &egui::Context,
+        name: &str,
+        size_px: u32,
+    ) -> Option<TextureHandle> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let px = size_px.clamp(16, 512);
+        let key = format!("name:{name}");
+        if self.cache.contains_key(&(key.clone(), px)) {
+            return self.make_texture(ctx, key, px, &[]);
+        }
+        let bytes = if name.starts_with('/') {
+            std::fs::read(name).ok().filter(|b| !b.is_empty())
+        } else {
+            let base = name
+                .strip_suffix(".png")
+                .or_else(|| name.strip_suffix(".svg"))
+                .or_else(|| name.strip_suffix(".xpm"))
+                .unwrap_or(name);
+            find_icon_file(name).or_else(|| find_icon_file(base))
+        }?;
         self.make_texture(ctx, key, px, &bytes)
     }
 

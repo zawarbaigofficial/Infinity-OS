@@ -115,6 +115,433 @@ Rules:
 
 ## Work log
 
+### 2026-12-25 — Phase 6b: Login gate in the cage fallback and upstream apps built from source
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending`
+- **Changed:**
+  - **Cage login gate:** the cage fallback in `infinity-session.sh` now runs
+    the same `infinity-lock --login` gate as labwc. New wrapper
+    `infinity-session-gate` (installed as `/usr/bin/infinity-session-gate`)
+    runs `infinity-lock --login` inside the cage session and starts
+    `infinity-desktop` only after unlock (live Enter) or PAM login (installed).
+    Live image: fail safe and continue on a gate error. Installed system: fail
+    closed — if the gate is missing, fails or cannot run, no desktop starts;
+    the wrapper writes `$XDG_RUNTIME_DIR/infinity-login-failed` and
+    `run_compositor` stops cage without restarting it (console shell instead).
+    If `infinity-session-gate` is missing, cage is not started at all.
+  - **Upstream apps from source (no release downloads):**
+    `rust-os/scripts/fetch-upstream-apps.sh` now clones and builds all three
+    Infinity apps from their default branch, removing the old release/AppImage/
+    tarball download code and auto-update helpers.
+    - **Infinity Task Manager** (now GTK4 + libadwaita + Rust, meson + cargo):
+      built natively when the host has meson, blueprint-compiler, cargo and
+      libadwaita-1 >= 1.9; otherwise built in an `ubuntu:26.04` docker
+      container. Installed into `APPS_DIR/infinity-task-manager/usr`; the ISO
+      copies that tree into `/usr` (binary, gresource, GSettings schema,
+      icons, translations) and compiles schemas.
+    - **Infinity File Manager** (now GTK3 + Cairo + Rust in `rs/`): built with
+      `cargo build --release` in `rs/`, binary plus SVG icon
+      (`infinity-file-manager.svg`). The ISO wrapper drops the old Slint
+      environment and installs a D-Bus `org.freedesktop.FileManager1` service.
+    - **Infinity Notepad** (Helix fork, Rust, terminal UI, no releases): built
+      from source (`helix-term` -> `hx`), shipped as `infinity-notepad` with
+      its `runtime/` files. The ISO launcher opens it inside an Infinity
+      Terminal window (`INFINITY_TERMINAL_SHELL` with a per-launch helper that
+      passes the file arguments safely) and sets `HELIX_RUNTIME`, replacing
+      the old release auto-update helper.
+    - `build-live-iso.sh` also adds the GTK4/libadwaita/GTK3 runtime libraries
+      to the optional rootfs package list. `README.md` and `rust-os/README.md`
+      are updated to match.
+- **Files:** `rust-os/desktop/infinity-session-gate.sh` (new),
+  `rust-os/desktop/infinity-session.sh`,
+  `rust-os/scripts/fetch-upstream-apps.sh`, `build-live-iso.sh`, `README.md`,
+  `rust-os/README.md`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed (exit 0, only the existing unused workspace `license` warning);
+  `sh -n rust-os/desktop/infinity-session.sh` passed; `sh -n
+  rust-os/desktop/infinity-session-gate.sh` passed; `bash -n
+  rust-os/scripts/fetch-upstream-apps.sh` passed; `bash -n build-live-iso.sh`
+  passed; `rc.xml` parsed with Python ElementTree; the Notepad launcher
+  argument-escaping snippet was run in `sh` and produced correct single-quoted
+  arguments. Latest upstream repository contents and build files were read
+  from the GitHub API.
+- **Not checked:** No display, Wayland session, installed rootfs, docker or
+  Ubuntu 26.04 build host here. Not run: the cage gate (live and installed),
+  the task manager container source build, the file manager and notepad source
+  builds, the new ISO install steps and the launcher inside a real terminal
+  window. The next `main` ISO workflow run must confirm all three apps build
+  and are included; if the docker build is unavailable on the runner, the
+  fetch step will fail with a clear missing-app error.
+- **Next:** Watch the CI run after this push; boot the ISO and check Infinity
+  Notepad in Infinity Terminal, Infinity File Manager and Infinity Task
+  Manager; test the cage gate by forcing labwc to fail on a disk installation.
+
+### 2026-12-25 — Phase 6: Login gate (live Enter vs. installed PAM) and networking hardening
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending`
+- **Changed:**
+  - **Login gate:** `infinity-lock` has a new `--login` mode used as the
+    session gate before the taskbar starts. Live boot is detected with
+    `is_live_boot`: the root filesystem is the initramfs `overlay` and
+    `/mnt/live-ro/usr/bin/infinity-session` exists (the installer excludes
+    `/mnt`, so an installed disk never matches). On the live image only
+    (`user == "live"`), `--login` shows a welcome screen with no password
+    field and an **Enter Desktop** button: Enter or a left click unlocks
+    immediately without PAM. On every other case (installed disk, non-live
+    root, unknown user) the normal password screen stays and PAM `login`
+    authentication is required; an account without a usable password never
+    bypasses authentication. `--login` exits 0 only after unlock and 2 on any
+    failure (no Wayland, no `ext-session-lock-v1`, no outputs, refused lock);
+    the normal lock (`W-l`) behavior is unchanged.
+  - **Session gate:** `infinity-session.sh` runs `infinity-lock --login` as
+    the desktop user after the labwc socket exists and before starting the
+    `infinity-panel` watchdog. If the gate cannot start or fails: on the
+    unmistakable live session it logs a warning and continues (fail safe); on
+    an installed system it logs an error, kills the autostarted
+    `infinity-desktop` and does not start the taskbar (fail closed).
+  - **Networking hardening:** `rfkill unblock all` now also runs in the
+    NetworkManager startup subshell before `nmcli radio wifi on` (in addition
+    to the earlier unblock) and in Settings → Network & internet **Turn Wi-Fi
+    on**. `NetworkManager.conf` sets `rc-manager=file` with `dns=default`, so
+    NetworkManager writes `/etc/resolv.conf` itself after every connect
+    (`/etc/resolv.conf` is a plain file, not a systemd-resolved stub).
+    Firmware copy keeps compressed `.zst`/`.xz`/`.gz` files under their real
+    names when decompression is unavailable instead of writing compressed
+    bytes under the plain firmware name, and covers Realtek Bluetooth
+    (`rtl_bt`), Cypress and NXP firmware directories. The **Save Wi-Fi
+    report** button in Settings → Network & internet still runs
+    `/usr/bin/infinity-wifi-report` in one click and saves
+    `~/wifi-report.txt`.
+- **Files:** `rust-os/crates/infinity-desktop/src/bin/infinity-lock.rs`,
+  `rust-os/desktop/infinity-session.sh`, `build-live-iso.sh`,
+  `rust-os/crates/infinity-control/src/settings.rs`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed (exit 0, only the existing unused workspace `license` warning);
+  `sh -n rust-os/desktop/infinity-session.sh` passed; `bash -n build-live-iso.sh`
+  passed; `python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/rc.xml")'`
+  passed.
+- **Not checked:** No display, Wayland session, installed rootfs or root ISO
+  build here. Not viewed or run: the live welcome gate (Enter, click on
+  **Enter Desktop**, clock/wallpaper), the installed password gate and real
+  PAM login on a disk installation, fail-closed behavior without
+  `ext-session-lock-v1`, Wi-Fi radio unblocking, firmware loading and DNS
+  after connect on real Intel/Realtek/Broadcom/MediaTek/Atheros hardware,
+  and the `infinity-wifi-report` output on a live laptop.
+- **Next:** Boot the live ISO in QEMU/laptop and confirm Enter enters the
+  desktop; install to a spare disk and test the PAM password gate on reboot;
+  test Wi-Fi and DNS on real Wi-Fi hardware.
+
+### 2026-12-25 — Phase 5: Super key menu, disk mounting, pointer settings and Settings persistence
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending`
+- **Changed:**
+  - **Windows / Super key opens Start:** `rc.xml` binds `Super_L` and `Super_R`
+    with `onRelease="yes"` to the new `infinity-panel --toggle-start`, which
+    closes the Start menu when it is open and opens it when it is closed
+    (`apps::toggle_popup`). `onRelease` fires only when Super is tapped alone,
+    so `W-l` (`infinity-lock`), `W-f`, `W-Return` and the other Super
+    shortcuts do not open the menu. `W-space` uses the same toggle. No
+    `WAYLAND_DISPLAY` export or placeholder changes were made.
+  - **This PC / udisks2:** `load_drives` now also requests `NAME` from `lsblk`
+    (the old command never returned it, so unlabeled partitions had an empty
+    title) and lists partitions whose `FSTYPE` is still empty (fresh USB,
+    late udev) with an "unknown filesystem" label instead of hiding them.
+    `crypto_LUKS`, `swap`, `LVM2_member`, `linux_raid_member`, `squashfs`,
+    `iso9660` and `udf` stay hidden. Mount and Unmount use `timeout 25
+    udisksctl` with argv; `udisks_error_message` turns busy, not-authorized,
+    unsupported filesystem (NTFS/exFAT) and missing-device errors into clear
+    messages. A timeout (exit 124) has its own message. The UI now has both
+    **Mount** and **Mount & Open**; a successful mount without opening shows
+    "Mounted at ..." instead of the old wrong "Unmounted" message, and both
+    success and error refresh the list. `ntfs-3g`, `exfatprogs` and `udisks2`
+    were already in the rootfs package loop.
+  - **Pointer customization:** Settings → Mouse & touchpad now has Pointer
+    theme, Pointer size (16-64 px), Pointer colour (Default, White, Black,
+    Blue, Cyan, Green, Orange, Pink) and **Apply pointer settings**. The
+    colour is real: `ensure_cursor_theme` copies the selected base Xcursor
+    theme from `~/.local/share/icons`, `~/.icons` or `/usr/share/icons` to
+    `~/.local/share/icons/Infinity-<theme>-<colour>` and recolours the ARGB
+    pixels of every Xcursor image chunk with `recolor_xcursor` (alpha and
+    shading kept; other files and symlinks copied). The resulting theme name
+    is written to `~/.config/labwc/environment` (`XCURSOR_THEME`,
+    `XCURSOR_SIZE`, `XKB_DEFAULT_LAYOUT`), GTK 3/4 `settings.ini
+    (gtk-cursor-theme-name/size)` and `gsettings cursor-theme/cursor-size`,
+    then labwc reloads with `labwc --reconfigure`. `cursor_color` is saved in
+    `settings.conf` (default `cursor_color=default` in the live image).
+  - **Settings persistence fixes:** `apply_keyboard` no longer hardcodes
+    `XCURSOR_THEME=Adwaita` in the labwc environment and now applies the
+    current theme/size/colour. The rc.xml libinput update checked for
+    `</openbox_config>` but the generated file ends in `</labwc_config>`, so
+    natural scrolling and tap-to-click never reached labwc;
+    `apply_libinput_settings` now matches `</labwc_config>` (with the old tag
+    as fallback). Theme Mode, Taskbar layout, GTK theme, Icon pack, Cursor
+    theme and Cursor colour apply and save as soon as they change instead of
+    waiting for the Apply button. Reset Infinity defaults also resets the
+    cursor colour.
+  - **Infinity File Manager:** the File Manager is built from the separate
+    `zawarbaigofficial/Infinity-File-Manager` repository, which was recreated
+    at 2026-12-25 10:47Z as a GTK3/Cairo rewrite (`lunar`). The old source
+    with the settings popover (Dark theme, Thumbnail size, Thumbnail memory
+    limit, Icon style) is not in that repository's history or branches, so
+    the "Thumbnail memory limit" clipping fix and its dark/light toggle sync
+    could not be applied from this repository. The Infinity side of the
+    sync is unchanged and correct: Settings writes GTK 3/4 `settings.ini`,
+    `gsettings color-scheme` (`prefer-dark`/`default`) and restores it at
+    login from `theme_mode`.
+- **Files:** `rust-os/desktop/labwc/rc.xml`,
+  `rust-os/crates/infinity-desktop/src/bin/infinity-panel.rs`,
+  `rust-os/crates/infinity-control/src/settings.rs`, `build-live-iso.sh`,
+  `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed (exit 0, only the existing unused workspace `license` warning);
+  `sh -n rust-os/desktop/infinity-session.sh` passed;
+  `bash -n build-live-iso.sh` passed;
+  `python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/rc.xml")'`
+  passed.
+- **Not checked:** No display, Wayland session, udisks2, GTK or root build
+  here. Not viewed or run: a Super-key tap under labwc 0.9.3 and the toggle
+  close/open with a second tap, Mount/Unmount and busy/unsupported error
+  messages on real internal, USB, NTFS and exFAT partitions, the generated
+  coloured Xcursor theme on labwc/XWayland/GTK apps, GTK settings and
+  gsettings live updates, natural-scroll/tap-to-click rc.xml edit, and the
+  new Settings layout. The File Manager clipping/toggle fix was not done
+  because the source is gone from the upstream repository.
+- **Next:** Review Phase 5. On a real boot, press Super once and twice, plug
+  in exFAT/NTFS USB sticks and mount/unmount (including while a file is
+  open), change pointer colour/size and check labwc + GTK apps, toggle
+  natural scrolling and tap-to-click, then restart Settings to confirm the
+  saved values. The Phase 1-4 changes are still uncommitted.
+
+### 2026-12-25 — Phase 4: terminal polish and universal iGPU/GPU offload
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending`
+- **Changed:**
+  - **Red/green terminal:** `/etc/profile.d/infinity-shell.sh` (written by
+    `build-live-iso.sh`) now sets `PS1` so `user@Infinitylinux` is bold red
+    (`\e[1;31m`) and the path and prompt tail are green (`\e[1;32m`). The
+    terminal ANSI palette in `terminal.rs` keeps the green foreground and dark
+    green background, and makes red/bright red clearly red (`#FF4D4D` /
+    `#FF8080`).
+  - **Scrollback and wrapping:** `egui_term` uses a 50,000-line scrollback
+    history (was the 10,000 default) so long output such as
+    `apt list --upgradable` stays scrollable. Mouse wheel and pointer events
+    now work whenever the pointer is over the terminal, even when the Settings
+    popover or toolbar took keyboard focus; keyboard input still needs focus.
+    Alacritty's grid keeps wrapped long lines in the scrollback.
+  - **Terminal customization:** the terminal **Settings** popover is now
+    interactive: font size slider (9-32 px), text colour buttons (Green, Red,
+    White, Cyan), background colour buttons (Forest, Black, Navy, Plum) and a
+    reset button. Values are saved to `~/.config/infinity-desktop/settings.conf`
+    as `terminal_font_size`, `terminal_fg` and `terminal_bg` (written in place,
+    other lines kept) and loaded at start. The terminal viewport and font use
+    the saved values immediately.
+  - **Mesa and VA-API:** `build-live-iso.sh` installs (non-fatally, in the
+    optional package loop) `libgl1-mesa-dri`, `libegl1`, `libgles2`, `libgbm1`,
+    `mesa-vulkan-drivers`, `mesa-va-drivers` and `intel-media-va-driver`, and
+    copies `/usr/share/vulkan` when the rootfs does not have it. Firmware copy
+    now also includes `radeon` and pass 2 reads `modinfo -F firmware` from the
+    GPU DRM modules (`drivers/gpu/drm/*`) as well as network/Bluetooth, so
+    Intel (`i915`/`xe`) and AMD (`amdgpu`/`radeon`) blobs are not left out.
+  - **Auto-detect renderer:** `infinity-session.sh` no longer forces pixman on
+    normal boots. `infinity.softgpu=1` forces pixman + `XWAYLAND_NO_GLAMOR=1` +
+    `LIBGL_ALWAYS_SOFTWARE=1`; `infinity.gl=1` or a present
+    `/dev/dri/renderD*` node uses hardware EGL/DRM with no vendor overrides
+    (wlroots can still fall back because `WLR_RENDERER_ALLOW_SOFTWARE=1`).
+    No `WAYLAND_DISPLAY` export before labwc was added.
+  - **Idle CPU audit:** no unthrottled repaint loops were found. `infinity-desktop`
+    and the taskbar repaint once per second; open popups 120-300 ms; Settings
+    250 ms; the PTY event thread repaints immediately on output. Only the idle
+    terminal poll timer changed from 33 ms to 120 ms.
+- **Files:** `rust-os/crates/egui_term/src/backend/mod.rs`,
+  `rust-os/crates/egui_term/src/view.rs`,
+  `rust-os/crates/infinity-desktop/src/terminal.rs`,
+  `rust-os/crates/infinity-desktop/src/bin/infinity-terminal.rs`,
+  `rust-os/desktop/infinity-session.sh`, `build-live-iso.sh`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed (exit 0, only the existing unused workspace `license` warning);
+  `sh -n rust-os/desktop/infinity-session.sh` passed;
+  `bash -n build-live-iso.sh` passed;
+  `python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/rc.xml")'`
+  passed.
+- **Not checked:** No display, Wayland session or root build here. Not viewed
+  running: the red/green prompt colours and ANSI palette, wheel scrollback and
+  wrapped long output feel, the Settings popover and saved colour/font change.
+  Not run: a rootfs/ISO build with the new packages and GPU firmware, hardware
+  acceleration on Intel, AMD or VM GPUs (QEMU `renderD*`), the
+  `infinity.softgpu=1` fallback, and real idle CPU usage.
+- **Next:** Review Phase 4; commit/push Phases 1-4 when asked; start Phase 5
+  only after review. On a real boot, check the prompt, scrollback, terminal
+  settings persistence, `ls /dev/dri`, and `MESA_GL_VERSION` / renderer logs
+  with and without `infinity.softgpu=1`.
+
+### 2026-12-25 — Phase 3: dynamic app menu, taskbar pinning and per-app grouping
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending`
+- **Changed:**
+  - **Dynamic Start menu:** `apps::scan_desktop_apps` scans
+    `/usr/share/applications`, `/usr/local/share/applications`,
+    `~/.local/share/applications`,
+    `/var/lib/flatpak/exports/share/applications` and
+    `~/.local/share/flatpak/exports/share/applications`. It skips
+    `NoDisplay=true`, `Hidden=true` and non-application entries, parses `Exec=`
+    into an argv array (quotes and backslashes handled) and strips field codes
+    (`%u`, `%U`, `%f`, `%F`, `%i`, ...; `%%` becomes `%`). Apps launch with
+    `Command::new(argv[0]).args(...)`, never `sh -c`. Desktop entries that
+    launch a built-in Infinity binary are skipped so the sharp built-in icons
+    stay. The Start menu shows a **Pinned** grid (built-in apps) and an
+    **Installed apps** grid (scanned entries, icon via `IconSet::texture_for_name`
+    with the existing window-icon fallback), both filtered by the search box
+    and both inside one always-visible scroll area.
+  - **Taskbar pinning:** pin keys are saved in
+    `~/.config/infinity-desktop/pinned.conf`, one line each: a built-in slug
+    (`files`, `brave`, ...) or `desktop:<desktop-id>` for an installed app. A
+    missing file gives the default pins; an existing file (even empty) is used
+    as is. Unpin from the taskbar with right-click -> **Unpin from taskbar**,
+    or from the Start menu / Installed apps context menu (right-click ->
+    **Pin to taskbar** / **Unpin from taskbar**). The taskbar reloads the file
+    every tick and re-scans installed apps every 5 seconds, so new pins show
+    up immediately and new installs appear without a restart.
+  - **Per-app grouping:** running windows from
+    `wlr-foreign-toplevel-management` are grouped under their taskbar icon,
+    matched by built-in app rules (`app_window_matches`), or for installed apps
+    by desktop id / `StartupWMClass` / executable name
+    (`desktop_app_matches`). Running apps that are not pinned get a grouped
+    icon too (`win:<app_id>` key). The active group shows a wide accent pill and
+    a border; a running group shows a short accent pill. Click: launch when no
+    window exists; for one window focus or minimize it; for several windows
+    open the new scrollable **window picker** popup (`infinity-panel
+    --windowpick <key>`, rule `infinity-windowpick`, 360x340) where a click
+    switches, `✕` closes one window, and right-click offers Switch / Minimize /
+    Maximize / Close. Middle-click closes every window in the group. Right-click
+    on an icon opens the app menu (`--windowmenu`): Switch to next window,
+    Minimize, Maximize, Close, and Pin/Unpin. The separate per-window taskbar
+    strip is replaced by this grouped layout; the window menu is now 232x236
+    and still scrollable.
+  - **Layout config:** `rc.xml` adds the `infinity-windowpick` rule and
+    resizes `infinity-windowmenu` to 232x236; `infinity-session.sh` adds
+    `Y_WINDOWPICK` (`@Y_WINDOWPICK@` placeholder) and updates
+    `Y_WINDOWMENU`; both are clamped to 0. Existing `@SCREEN_W@`/`@Y_TASKBAR@`
+    placeholders, `<margin bottom="56">` and all stacking rules are unchanged.
+- **Files:** `rust-os/crates/infinity-desktop/src/apps.rs`,
+  `rust-os/crates/infinity-desktop/src/icons.rs`,
+  `rust-os/crates/infinity-desktop/src/bin/infinity-panel.rs`,
+  `rust-os/desktop/labwc/rc.xml`, `rust-os/desktop/infinity-session.sh`,
+  `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed (exit 0, only the existing unused workspace `license` warning);
+  `sh -n rust-os/desktop/infinity-session.sh` passed;
+  `bash -n build-live-iso.sh` passed;
+  `python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/rc.xml")'`
+  passed.
+- **Not checked:** No display or Wayland session here, so none of this was
+  seen running. Not verified: live `.desktop` discovery after an APT or Flatpak
+  install, launching installed apps from their parsed `Exec` argv, pin/unpin
+  persistence across taskbar restarts, grouped-icon click/minimize behaviour,
+  the window picker and app menu popups, multi-window switching feel,
+  middle-click on a group, and the system/Flatpak icon lookup. The Phase 1 and
+  Phase 2 changes are still uncommitted.
+- **Next:** Review Phase 3; commit/push the three phases when asked; then start
+  Phase 4 only after review. On a real boot, install a small app, check that it
+  appears in Start -> Installed apps, pin it, open two windows, check grouping,
+  the picker and the pin persistence after `infinity-panel` restarts.
+
+### 2026-12-25 — Phase 2: persistent taskbar, window controls, scrolling and desktop grid
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending`
+- **Changed:**
+  - **Persistent taskbar:** audited the `infinity-taskbar` rule in `rc.xml`
+    (`serverDecoration no`, `skipTaskbar`, `skipWindowSwitcher`,
+    `ignoreFocusRequest`, `fixedPosition`, `MoveTo`/`ResizeTo`,
+    `ToggleAlwaysOnTop`, `<margin bottom="@TASKBAR_H@">`) and the watchdog in
+    `infinity-session.sh`; both already work as required. The watchdog now
+    also writes its start and exit-status lines to `/tmp/infinity-desktop.log`,
+    clears stale popup pid files after a restart, and `taskbar_running` still
+    checks `/proc/<pid>/cmdline` so popups are not counted as the taskbar.
+  - **Window controls:** `rc.xml` `core` keeps `server` decoration and
+    `icon:iconify,max,close`. Added explicit `serverDecoration="yes"` rules for
+    `*brave*` and `*gnome-software*` next to the existing `infinity-*`,
+    `*notepad*`, `*file-manager*` and `*task-manager*` rules. No
+    `SnapToRegion` or `ToggleShowDesktop`.
+  - **Settings scrolling:** the left sidebar list is now in its own
+    `ScrollArea::vertical()` with an always-visible scrollbar (header and
+    footer stay pinned). The right content pane scroll area has a stable id
+    and an always-visible scrollbar.
+  - **Panel popups scrolling:** Start menu, Quick settings, Network & Wi-Fi,
+    window menu and This PC use `ScrollArea::vertical()` with
+    `ScrollBarVisibility::AlwaysVisible`. Quick settings and Network & Wi-Fi
+    bodies are wrapped so nothing clips at the bottom.
+  - **This PC (`--drives`):** window height increased from 380 to 460 in
+    `infinity-panel.rs`, `rc.xml` (`ResizeTo` height 460) and
+    `infinity-session.sh` (`Y_DRIVES`); the drive list uses the remaining
+    available height with a visible scrollbar. The Polkit popup position in
+    the session script was also brought in line with Phase 1 (480×540).
+  - **Desktop icons:** grid padding and cell spacing increased (20/24 px
+    margins, 116×120 cells, 100×104 icon cells). Labels now wrap to a second
+    line inside the cell and draw the dark pill + text shadow around the
+    wrapped label.
+- **Files:** `rust-os/crates/infinity-desktop/src/bin/infinity-panel.rs`,
+  `rust-os/crates/infinity-desktop/src/main.rs`,
+  `rust-os/crates/infinity-control/src/settings.rs`,
+  `rust-os/desktop/labwc/rc.xml`, `rust-os/desktop/infinity-session.sh`,
+  `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed (only the existing unused workspace `license` warning);
+  `sh -n rust-os/desktop/infinity-session.sh` passed;
+  `bash -n build-live-iso.sh` passed;
+  `python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/rc.xml")'`
+  passed.
+- **Not checked:** No display or ISO boot here. Taskbar persistence while
+  opening/closing Brave, Settings and File Manager; the watchdog restart on a
+  real session; window buttons on Brave and GNOME Software; mouse-wheel scroll
+  feel in Settings and every popup; the new desktop icon label wrapping on
+  Sunset; and the taller This PC popup were not viewed running. The Phase 1
+  and Phase 2 changes are still uncommitted.
+- **Next:** Review Phase 2; then commit/push both phases and start Phase 3
+  only after review. On a real boot, check taskbar stacking, window buttons,
+  scrolling in Settings and popups, This PC height, and desktop labels.
+
+### 2026-12-25 — Phase 1: dialog clipping, label contrast, theme sync and Power card
+- **Agent:** Buffy (Freebuff)
+- **Commit:** `pending`
+- **Changed:**
+  - **Polkit dialog clipping:** `infinity-polkit-agent` now opens at 480×540
+    (minimum 420×380). The Request and Account cards scroll inside a
+    `ScrollArea`; the busy spinner, **Cancel** and **Authenticate** buttons and
+    the password note are pinned below it, so they stay visible on a long
+    message or PAM error.
+  - **Desktop icon label contrast:** `infinity-desktop` draws a soft dark
+    rounded pill behind each label, then the existing text shadow on top, so
+    white labels stay readable on bright wallpapers such as Sunset.
+  - **Personalization glyphs:** no red warning triangles (`▲`) or square
+    boxes (`□`) remain in `infinity-control/src/settings.rs`. Wallpaper card
+    checks and Settings icons already use vector `paint_badge` shapes; checked,
+    no code change needed.
+  - **Dark/light theme sync:** `apply_theme_system` already sets
+    `org.gnome.desktop.interface color-scheme` to `prefer-dark` / `default`
+    through argv-only `gsettings` calls (comment added). The live session now
+    also restores that key from `settings.conf` `theme_mode` when the session
+    bus is ready, so GNOME Software / GTK4 apps match after login.
+  - **Settings → System → Power card:** custom card frame with a 14/16 px
+    top/bottom margin, 8 px space after the title, 2 px space below the row,
+    and a thin vertical split between Restart / Power off and Task Manager.
+- **Files:** `rust-os/crates/infinity-control/src/bin/infinity-polkit-agent.rs`,
+  `rust-os/crates/infinity-control/src/settings.rs`,
+  `rust-os/crates/infinity-desktop/src/main.rs`,
+  `rust-os/desktop/infinity-session.sh`, `WORKING.md`.
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml`
+  passed; `sh -n rust-os/desktop/infinity-session.sh` passed;
+  `bash -n build-live-iso.sh` passed;
+  `python3 -c 'import xml.etree.ElementTree as ET; ET.parse("rust-os/desktop/labwc/rc.xml")'`
+  passed.
+- **Not checked:** No display here. The Polkit dialog height and scrolling,
+  Sunset wallpaper label contrast, GNOME Software dark/light mode, and the
+  Power card spacing and divider were not viewed running. The
+  `color-scheme` restore at login and the `gsettings` write depend on the
+  session bus and `dconf-service` in the ISO; not run here.
+- **Next:** Review Phase 1, then start Phase 2. Boot the ISO and view the
+  Polkit dialog, Settings → System → Power, Personalization, desktop labels on
+  Sunset, and GNOME Software in both modes.
+
 ### 2026-12-23 — CI run 54 passed; v1.0.0-beta has the full ISO and checksum
 - **Agent:** Buffy (Freebuff)
 - **Commit:** `pending` (`WORKING.md` only; no ISO run)

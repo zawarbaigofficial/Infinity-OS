@@ -153,7 +153,9 @@ impl TerminalBackend {
             shell: Some(tty::Shell::new(settings.shell, vec![])),
             ..tty::Options::default()
         };
-        let config = term::Config::default();
+        let mut config = term::Config::default();
+        // Long output such as `apt list --upgradable` stays scrollable.
+        config.scrolling_history = 50_000;
         let terminal_size = TerminalSize::default();
         let pty = tty::new(&pty_config, terminal_size.into(), id)?;
         let (event_sender, event_receiver) = mpsc::channel();

@@ -201,6 +201,10 @@ install_rootfs_packages() {
   # (Flathub) are supported. Audio (PipeWire) and Bluetooth (bluez) are
   # installed so sound and Bluetooth work like on Ubuntu.
   for pkg in gnome-software packagekit flatpak gnome-software-plugin-flatpak \
+    libgl1-mesa-dri libegl1 libgles2 libgbm1 \
+    libgtk-4-1 libadwaita-1-0 libgtk-3-0t64 libcairo2 libpangocairo-1.0-0 \
+    libudev1 libdrm2 \
+    mesa-vulkan-drivers mesa-va-drivers intel-media-va-driver \
     polkitd locales gdisk parted dosfstools \
     fdisk efibootmgr initramfs-tools grub-common grub2-common \
     grub-efi-amd64-bin grub-pc-bin \
@@ -333,6 +337,8 @@ install_runtime() {
   # glvnd loads the EGL driver from /usr/share/egl/egl_vendor.d. Without it
   # EGL reports "EGL_EXT_platform_base not supported".
   copy_dir /usr/share/egl /usr/share/egl
+  # Vulkan ICDs (mesa-vulkan-drivers) let browsers and games use the GPU.
+  [ -d "${ROOTFS}/usr/share/vulkan" ] || copy_dir /usr/share/vulkan /usr/share/vulkan
   copy_dir /usr/share/libinput /usr/share/libinput
   copy_dir /usr/share/labwc /usr/share/labwc
   copy_dir /usr/share/themes /usr/share/themes
@@ -544,25 +550,38 @@ copy_firmware_file() {
   [ -e "${dest}" ] && return 0
   [ -e "${src}" ] || return 0
   mkdir -p "$(dirname "${dest}")"
+  local suffix=""
   case "${src}" in
     *.zst)
+      suffix=".zst"
       if command -v zstd >/dev/null 2>&1 &&
          zstd -d -q -f -o "${dest}" "${src}" 2>/dev/null; then
         return 0
       fi
       ;;
     *.xz)
+      suffix=".xz"
       if command -v xz >/dev/null 2>&1 && xz -dc "${src}" > "${dest}" 2>/dev/null; then
         return 0
       fi
       ;;
     *.gz)
+      suffix=".gz"
       if command -v gzip >/dev/null 2>&1 && gzip -dc "${src}" > "${dest}" 2>/dev/null; then
         return 0
       fi
       ;;
   esac
   rm -f "${dest}"
+  if [ -n "${suffix}" ]; then
+    # Never write compressed bytes under the plain firmware name. Keep the
+    # compressed file under its real name: the kernel can load .zst/.xz/.gz
+    # firmware itself when built with CONFIG_FW_LOADER_COMPRESS.
+    dest="${dest}${suffix}"
+    [ -e "${dest}" ] && return 0
+    mkdir -p "$(dirname "${dest}")"
+    warn "could not decompress ${src}; keeping the compressed firmware file"
+  fi
   cp -L "${src}" "${dest}" 2>/dev/null || true
 }
 
@@ -571,9 +590,9 @@ install_firmware() {
   [ -d "${fwroot}" ] || fwroot="/usr/lib/firmware"
   mkdir -p "${ROOTFS}/lib/firmware"
   local fw fwdir base
-  for fwdir in iwlwifi-*.ucode iwlwifi*.ucode amdgpu i915 xe intel rtw88 rtw89 \
-    ath10k ath11k ath12k ath6k ath9k_htc brcm mrvl qca qcom mediatek mt76 \
-    rtlwifi rtl_nic rtl8188efw.bin rtl8192e* rtl8712u.bin rtl8762* rtl8821* \
+  for fwdir in iwlwifi-*.ucode iwlwifi*.ucode amdgpu radeon i915 xe intel rtw88 rtw89 \
+    ath10k ath11k ath12k ath6k ath9k_htc brcm cypress mrvl nxp qca qcom mediatek mt76 \
+    rtlwifi rtl_bt rtl_nic rtl8188efw.bin rtl8192e* rtl8712u.bin rtl8762* rtl8821* \
     rt2870.bin rt3070.bin rt73.bin ar9170.fw zd1211* carl9170* rsi mwifiex* \
     wilc* wl1271-nvs.bin wl18xx-conf.bin wl1251* wl12xx* libertas ti-connectivity \
     regulatory.db regulatory.db.p7s; do
@@ -590,7 +609,8 @@ install_firmware() {
     done
   done
 
-  # Pass 2: firmware requested by the installed kernel's network modules.
+  # Pass 2: firmware requested by the installed kernel's network and GPU
+  # modules (i915/xe, amdgpu/radeon, ...).
   local modroot version modfw
   if modroot="$(rootfs_module_root)" && command -v modinfo >/dev/null 2>&1; then
     version="$(ls -1 "${modroot}" | head -n1)"
@@ -608,7 +628,8 @@ install_firmware() {
       done
     done < <(find "${modroot}/${version}" \
         \( -path '*/drivers/net/wireless/*' -o -path '*/drivers/net/usb/*' \
-           -o -path '*/drivers/bluetooth/*' \) -name '*.ko*' -print0 2>/dev/null |
+           -o -path '*/drivers/bluetooth/*' -o -path '*/drivers/gpu/drm/*' \) \
+        -name '*.ko*' -print0 2>/dev/null |
       xargs -0 -r -n1 modinfo -F firmware 2>/dev/null | sort -u)
   fi
 
@@ -700,15 +721,17 @@ configure_rootfs() {
     "${home}/.local/share/Trash/files" "${home}/.local/share/Trash/info" \
     "${home}/Desktop" "${home}/Documents" "${home}/Downloads" "${home}/Pictures"
 
-  # Green "pro Linux" terminal: prompt user@Infinitylinux, green colours.
+  # Green/red "pro Linux" terminal: user@Infinitylinux in red, the rest of the
+  # prompt and command output in green.
   mkdir -p "${ROOTFS}/etc/profile.d"
   cat > "${ROOTFS}/etc/profile.d/infinity-shell.sh" <<'SHELLEOF'
-# Infinity OS shell look: green prompt and green file colours.
+# Infinity OS shell look: red user@host, green path and green file colours.
 if [ -n "${BASH_VERSION:-}" ]; then
+  _inf_r='\[\e[1;31m\]'
   _inf_g='\[\e[1;32m\]'
-  _inf_r='\[\e[0m\]'
-  PS1="${_inf_g}\\u@Infinitylinux${_inf_r}:${_inf_g}\\w${_inf_r}\\$ "
-  unset _inf_g _inf_r
+  _inf_0='\[\e[0m\]'
+  PS1="${_inf_r}\\u@Infinitylinux${_inf_0}:${_inf_g}\\w${_inf_0}\\$ "
+  unset _inf_r _inf_g _inf_0
 fi
 export LS_COLORS='di=01;32:ln=01;32:ex=01;32:so=01;32:pi=32:*.txt=32:*.md=32:*.conf=32:*.sh=32:*.rs=32:*.py=32:*.json=32:*.toml=32:*.tar=32:*.gz=32:*.zip=32'
 alias ls='ls --color=auto'
@@ -746,6 +769,7 @@ accent=cyan
 gtk_theme=ZorinBlue-Dark
 icon_theme=Zorin
 cursor_theme=Adwaita
+cursor_color=default
 theme_mode=dark
 taskbar_align=center
 settings_sidebar_compact=false
@@ -809,12 +833,15 @@ POLKITEOF
     "${ROOTFS}/etc/NetworkManager/system-connections" \
     "${ROOTFS}/var/lib/NetworkManager" "${ROOTFS}/run/NetworkManager"
   chmod 0700 "${ROOTFS}/etc/NetworkManager/system-connections"
+  # rc-manager=file makes NetworkManager write /etc/resolv.conf itself after
+  # every connect, so DNS works without systemd-resolved or resolvconf.
   cat > "${ROOTFS}/etc/NetworkManager/NetworkManager.conf" <<'NMEOF'
 [main]
 plugins=keyfile
 auth-polkit=false
 dhcp=internal
 dns=default
+rc-manager=file
 
 [device]
 wifi.scan-rand-mac-address=no
@@ -1022,73 +1049,47 @@ install_apps() {
   install -Dm0755 "${RUST_DIR}/desktop/infinity-wifi-report.sh" \
     "${ROOTFS}/usr/bin/infinity-wifi-report"
   install -Dm0755 "${RUST_DIR}/desktop/infinity-session.sh" "${ROOTFS}/usr/bin/infinity-session"
+  install -Dm0755 "${RUST_DIR}/desktop/infinity-session-gate.sh" \
+    "${ROOTFS}/usr/bin/infinity-session-gate"
   # Disk installer (TUI, started from the desktop icon inside Infinity Terminal).
   install -Dm0755 "${RUST_DIR}/desktop/infinity-install.sh" "${ROOTFS}/usr/bin/infinity-install"
 
-  # Infinity Notepad — lightweight default text editor with GitHub auto-update.
+  # Infinity Notepad — Helix-based text editor built from source (Rust). It is
+  # a terminal UI, so the launcher opens it inside an Infinity Terminal window.
   local np="${APPS_DIR}/infinity-notepad"
   if [ -x "${np}/infinity-notepad" ]; then
     log "including Infinity Notepad ($(cat "${np}/version" 2>/dev/null || echo unknown))"
     rm -rf "${ROOTFS}/opt/infinity-notepad"
-    mkdir -p "${ROOTFS}/opt/infinity-notepad" "${ROOTFS}/var/lib/infinity-notepad"
+    mkdir -p "${ROOTFS}/opt/infinity-notepad"
     install_binary "${np}/infinity-notepad" "/opt/infinity-notepad/infinity-notepad"
+    if [ -d "${np}/runtime" ]; then
+      cp -a "${np}/runtime" "${ROOTFS}/opt/infinity-notepad/runtime"
+    else
+      warn "Infinity Notepad runtime files are missing"
+    fi
     printf '%s\n' "$(cat "${np}/version" 2>/dev/null || echo '')" > "${ROOTFS}/opt/infinity-notepad/version"
-    # Icon: the new notepad-and-pencil icon installed in install_apps above is
-    # used instead of the upstream initials icon ("IN|").
-    cat > "${ROOTFS}/usr/lib/infinity/infinity-notepad-update" <<'EOF'
-#!/bin/sh
-# Update Infinity Notepad to the latest GitHub release when available.
-DIR=/opt/infinity-notepad
-STATE=/var/lib/infinity-notepad
-API=https://api.github.com/repos/zawarbaigofficial/InfinityNotepad/releases/latest
-mkdir -p "$STATE" 2>/dev/null || exit 0
-now="$(date +%s 2>/dev/null || echo 0)"
-last="$(cat "$STATE/last-check" 2>/dev/null || echo 0)"
-# Check at most once every 6 hours.
-[ "$last" -gt 0 ] 2>/dev/null && [ $((now - last)) -lt 21600 ] && exit 0
-mkdir "$STATE/lock" 2>/dev/null || exit 0
-trap 'rmdir "$STATE/lock" 2>/dev/null' EXIT
-printf '%s\n' "$now" > "$STATE/last-check" 2>/dev/null || true
-json="$(curl --proto "=https" --proto-redir "=https" -fsSL --max-time 20 "$API" 2>/dev/null)" || exit 0
-[ -n "$json" ] || exit 0
-tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
-url="$(printf '%s\n' "$json" | grep -o '"browser_download_url"[^,]*[xX]64\.tar\.gz"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
-[ -n "$tag" ] && [ -n "$url" ] || exit 0
-current="$(cat "$DIR/version" 2>/dev/null || echo '')"
-[ "$tag" = "$current" ] && exit 0
-tmp="$(mktemp -d /tmp/inp-update.XXXXXX)" || exit 0
-if ! curl --proto "=https" --proto-redir "=https" -fL --max-time 180 -o "$tmp/app.tar.gz" "$url" 2>/dev/null; then
-  rm -rf "$tmp"; exit 0
-fi
-if ! tar -xzf "$tmp/app.tar.gz" -C "$tmp" >/dev/null 2>&1; then
-  rm -rf "$tmp"; exit 0
-fi
-bin="$(find "$tmp" -type f -name infinity-notepad | head -n1)"
-if [ -n "$bin" ]; then
-  rm -rf "$DIR.new" "$DIR.old"
-  mkdir -p "$DIR.new"
-  cp "$bin" "$DIR.new/infinity-notepad"
-  chmod 0755 "$DIR.new/infinity-notepad"
-  printf '%s\n' "$tag" > "$DIR.new/version"
-  if mv "$DIR" "$DIR.old" && mv "$DIR.new" "$DIR"; then
-    rm -rf "$DIR.old"
-  else
-    mv "$DIR.old" "$DIR" 2>/dev/null || true
-  fi
-fi
-rm -rf "$tmp"
-EOF
-    chmod 0755 "${ROOTFS}/usr/lib/infinity/infinity-notepad-update"
     cat > "${ROOTFS}/usr/bin/infinity-notepad" <<'EOF'
 #!/bin/sh
-# Infinity Notepad: update in the background, then start the text editor.
-if [ -x /usr/lib/infinity/infinity-notepad-update ]; then
-  /usr/lib/infinity/infinity-notepad-update >/tmp/infinity-notepad-update.log 2>&1 < /dev/null &
-fi
-exec /opt/infinity-notepad/infinity-notepad "$@"
+# Infinity Notepad is the Helix editor (terminal UI). Open it inside an
+# Infinity Terminal window and pass the requested files to the editor.
+export HELIX_RUNTIME=/opt/infinity-notepad/runtime
+dir="${XDG_RUNTIME_DIR:-/tmp}"
+launcher="$(mktemp "${dir}/infinity-notepad.XXXXXX.sh" 2>/dev/null)" || launcher="${dir}/infinity-notepad.$$.sh"
+{
+  printf '#!/bin/sh\n'
+  printf 'export HELIX_RUNTIME=/opt/infinity-notepad/runtime\n'
+  printf 'exec /opt/infinity-notepad/infinity-notepad'
+  for arg in "$@"; do
+    esc="$(printf '%s' "$arg" | sed "s/'/'\\\\''/g")"
+    printf " '%s'" "$esc"
+  done
+  printf '\n'
+} > "${launcher}"
+chmod 0700 "${launcher}" 2>/dev/null || true
+INFINITY_TERMINAL_SHELL="${launcher}" exec infinity-terminal
 EOF
     chmod 0755 "${ROOTFS}/usr/bin/infinity-notepad"
-    chown -R 1000:1000 "${ROOTFS}/opt/infinity-notepad" "${ROOTFS}/var/lib/infinity-notepad" 2>/dev/null || true
+    chown -R 1000:1000 "${ROOTFS}/opt/infinity-notepad" 2>/dev/null || true
 
     # Register Infinity Notepad as the default handler for text files.
     cat > "${ROOTFS}/usr/share/applications/infinity-notepad.desktop" <<'EOF'
@@ -1111,18 +1112,27 @@ EOF
     warn "Infinity Notepad not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
   fi
 
-  # Infinity File Manager (upstream Rust + Slint app, built by fetch script).
+  # Infinity File Manager (upstream Rust + GTK3 app, built by fetch script).
   local fm="${APPS_DIR}/infinity-file-manager"
   if [ -x "${fm}/infinity-file-manager" ]; then
     log "including Infinity File Manager"
     install_binary "${fm}/infinity-file-manager" "/usr/lib/infinity/infinity-file-manager"
     cat > "${ROOTFS}/usr/bin/infinity-file-manager" <<'EOF'
 #!/bin/sh
-# Slint software renderer works on the Pixman-only live session.
-export SLINT_BACKEND="${SLINT_BACKEND:-winit-software}"
 exec /usr/lib/infinity/infinity-file-manager "$@"
 EOF
     chmod 0755 "${ROOTFS}/usr/bin/infinity-file-manager"
+    # D-Bus file manager service (opening a folder through org.freedesktop.FileManager1).
+    mkdir -p "${ROOTFS}/usr/share/dbus-1/services"
+    cat > "${ROOTFS}/usr/share/dbus-1/services/org.infinityos.FileManager1.service" <<'EOF'
+[D-BUS Service]
+Name=org.freedesktop.FileManager1
+Exec=/usr/bin/infinity-file-manager --service
+EOF
+    if [ -f "${fm}/infinity-file-manager.svg" ]; then
+      install -Dm0644 "${fm}/infinity-file-manager.svg" \
+        "${ROOTFS}/usr/share/icons/hicolor/scalable/apps/infinity-file-manager.svg"
+    fi
     if [ -f "${fm}/icon.png" ]; then
       install -Dm0644 "${fm}/icon.png" \
         "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/infinity-file-manager.png"
@@ -1174,97 +1184,29 @@ EOF
     warn "Brave Browser not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
   fi
 
-  # Infinity Task Manager (upstream Tauri + Rust app, extracted AppImage).
+  # Infinity Task Manager (upstream GTK4 + Rust app, built from source by the
+  # fetch script into APPS_DIR/infinity-task-manager/usr).
   local itm="${APPS_DIR}/infinity-task-manager"
-  if [ -x "${itm}/AppRun" ] || [ -x "${itm}/usr/bin/infinity-task-manager" ]; then
+  if [ -x "${itm}/usr/bin/infinity-task-manager" ]; then
     log "including Infinity Task Manager"
-    rm -rf "${ROOTFS}/opt/infinity-task-manager"
-    mkdir -p "${ROOTFS}/opt/infinity-task-manager"
-    cp -aL "${itm}/." "${ROOTFS}/opt/infinity-task-manager/"
-    chmod 0755 "${ROOTFS}/opt/infinity-task-manager/AppRun" 2>/dev/null || true
-    if [ -d "${ROOTFS}/opt/infinity-task-manager/usr/share/icons" ]; then
-      mkdir -p "${ROOTFS}/usr/share/icons"
-      cp -a "${ROOTFS}/opt/infinity-task-manager/usr/share/icons/." "${ROOTFS}/usr/share/icons/" 2>/dev/null || true
-    fi
-    if [ -d "${ROOTFS}/opt/infinity-task-manager/share/icons" ]; then
-      mkdir -p "${ROOTFS}/usr/share/icons"
-      cp -a "${ROOTFS}/opt/infinity-task-manager/share/icons/." "${ROOTFS}/usr/share/icons/" 2>/dev/null || true
-    fi
-    # The AppDir icon name differs from the desktop entry icon name; install
-    # an alias so the taskbar and desktop shortcut show the real app icon.
-    for itm_icon in "${itm}/io.github.zawarbaigofficial.InfinityTaskManager.svg" \
-                    "${itm}/.DirIcon"; do
-      if [ -f "${itm_icon}" ]; then
-        install -Dm0644 "${itm_icon}" \
-          "${ROOTFS}/usr/share/icons/hicolor/scalable/apps/infinity-task-manager.svg"
-        break
-      fi
-    done
-    [ -f "${itm}/version" ] && cp "${itm}/version" "${ROOTFS}/opt/infinity-task-manager/version"
-
-    # Auto-update helper: checks the latest GitHub release and replaces the
-    # extracted AppDir when a newer version exists. Runs in the background.
-    cat > "${ROOTFS}/usr/lib/infinity/infinity-task-manager-update" <<'EOF'
-#!/bin/sh
-# Update Infinity Task Manager to the latest GitHub release when available.
-DIR=/opt/infinity-task-manager
-STATE=/var/lib/infinity-task-manager
-API=https://api.github.com/repos/zawarbaigofficial/Infinity-Task-Manager/releases/latest
-mkdir -p "$STATE" 2>/dev/null || exit 0
-now="$(date +%s 2>/dev/null || echo 0)"
-last="$(cat "$STATE/last-check" 2>/dev/null || echo 0)"
-# Check at most once every 6 hours.
-[ "$last" -gt 0 ] 2>/dev/null && [ $((now - last)) -lt 21600 ] && exit 0
-mkdir "$STATE/lock" 2>/dev/null || exit 0
-trap 'rmdir "$STATE/lock" 2>/dev/null' EXIT
-printf '%s\n' "$now" > "$STATE/last-check" 2>/dev/null || true
-json="$(curl --proto "=https" --proto-redir "=https" -fsSL --max-time 20 "$API" 2>/dev/null)" || exit 0
-[ -n "$json" ] || exit 0
-tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
-url="$(printf '%s\n' "$json" | grep -o '"browser_download_url"[^,]*x86_64\.AppImage"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
-[ -n "$tag" ] && [ -n "$url" ] || exit 0
-current="$(cat "$DIR/version" 2>/dev/null || echo '')"
-[ "$tag" = "$current" ] && exit 0
-tmp="$(mktemp -d /tmp/itm-update.XXXXXX)" || exit 0
-if ! curl --proto "=https" --proto-redir "=https" -fL --max-time 240 -o "$tmp/app.AppImage" "$url" 2>/dev/null; then
-  rm -rf "$tmp"; exit 0
-fi
-chmod +x "$tmp/app.AppImage"
-if ! ( cd "$tmp" && ./app.AppImage --appimage-extract >/dev/null 2>&1 ); then
-  rm -rf "$tmp"; exit 0
-fi
-if [ -d "$tmp/squashfs-root/usr" ] || [ -x "$tmp/squashfs-root/AppRun" ]; then
-  printf '%s\n' "$tag" > "$tmp/squashfs-root/version"
-  rm -rf "$DIR.new" "$DIR.old"
-  if cp -aL "$tmp/squashfs-root" "$DIR.new"; then
-    if mv "$DIR" "$DIR.old" && mv "$DIR.new" "$DIR"; then
-      rm -rf "$DIR.old"
-    else
-      mv "$DIR.old" "$DIR" 2>/dev/null || true
-    fi
-  fi
-fi
-rm -rf "$tmp"
-EOF
-    chmod 0755 "${ROOTFS}/usr/lib/infinity/infinity-task-manager-update"
-
-    cat > "${ROOTFS}/usr/bin/infinity-task-manager" <<'EOF'
-#!/bin/sh
-# Infinity Task Manager (AppDir). WebKitGTK needs the DMA-BUF renderer off on
-# the Pixman-only live session. Update in the background, then start.
-export APPDIR=/opt/infinity-task-manager
-export WEBKIT_DISABLE_DMABUF_RENDERER=1
-export WEBKIT_DISABLE_COMPOSITING_MODE=1
-if [ -x /usr/lib/infinity/infinity-task-manager-update ]; then
-  /usr/lib/infinity/infinity-task-manager-update >/tmp/infinity-task-manager-update.log 2>&1 < /dev/null &
-fi
-if [ -x "${APPDIR}/AppRun" ]; then
-  exec "${APPDIR}/AppRun" "$@"
-fi
-exec "${APPDIR}/usr/bin/infinity-task-manager" "$@"
-EOF
+    # Upstream install tree: binary, gresource (pkgdatadir), GSettings schema,
+    # icons and translations.
+    cp -a "${itm}/usr/." "${ROOTFS}/usr/"
     chmod 0755 "${ROOTFS}/usr/bin/infinity-task-manager"
-    chown -R 1000:1000 "${ROOTFS}/opt/infinity-task-manager" "${ROOTFS}/var/lib/infinity-task-manager" 2>/dev/null || true
+    # The upstream icon name differs from the desktop entry icon name; install
+    # an alias so the taskbar and desktop shortcut show the real app icon.
+    if [ -f "${ROOTFS}/usr/share/icons/hicolor/scalable/apps/io.github.zawarbaigofficial.InfinityTaskManager.svg" ]; then
+      cp "${ROOTFS}/usr/share/icons/hicolor/scalable/apps/io.github.zawarbaigofficial.InfinityTaskManager.svg" \
+        "${ROOTFS}/usr/share/icons/hicolor/scalable/apps/infinity-task-manager.svg"
+    fi
+    if [ -d "${ROOTFS}/usr/share/glib-2.0/schemas" ]; then
+      if [ -x "${ROOTFS}/usr/bin/glib-compile-schemas" ]; then
+        chroot "${ROOTFS}" glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || true
+      elif command -v glib-compile-schemas >/dev/null 2>&1; then
+        glib-compile-schemas "${ROOTFS}/usr/share/glib-2.0/schemas" >/dev/null 2>&1 || true
+      fi
+    fi
+    chown -R root:root "${ROOTFS}/usr/share/infinity-task-manager" 2>/dev/null || true
   else
     warn "Infinity Task Manager not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
   fi

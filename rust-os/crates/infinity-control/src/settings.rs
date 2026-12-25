@@ -199,6 +199,17 @@ const ICON_THEMES: &[&str] = &[
 
 const CURSOR_THEMES: &[&str] = &["Adwaita", "Zorin", "ZorinBlue-Dark", "ZorinGrey-Dark"];
 
+const CURSOR_COLORS: &[(&str, &str, Color32)] = &[
+    ("default", "Default", Color32::from_rgb(0xE6, 0xEC, 0xF5)),
+    ("white", "White", Color32::from_rgb(0xFF, 0xFF, 0xFF)),
+    ("black", "Black", Color32::from_rgb(0x18, 0x1B, 0x24)),
+    ("blue", "Blue", Color32::from_rgb(0x3B, 0x82, 0xF6)),
+    ("cyan", "Cyan", Color32::from_rgb(0x63, 0xE2, 0xFF)),
+    ("green", "Green", Color32::from_rgb(0x4A, 0xDE, 0x80)),
+    ("orange", "Orange", Color32::from_rgb(0xFB, 0x92, 0x3C)),
+    ("pink", "Pink", Color32::from_rgb(0xF4, 0x72, 0xB6)),
+];
+
 const TASKBAR_LAYOUTS: &[(&str, &str)] = &[("center", "Centered (Windows 11)"), ("left", "Left aligned")];
 
 fn accent_hex(id: &str) -> &'static str {
@@ -261,6 +272,7 @@ struct SettingsApp {
     gtk_theme: String,
     icon_theme: String,
     cursor_theme: String,
+    cursor_color: String,
     theme_mode: String,
     taskbar_align: String,
     sidebar_compact: bool,
@@ -312,6 +324,14 @@ impl SettingsApp {
             gtk_theme: config_value(&config, "gtk_theme", "ZorinBlue-Dark"),
             icon_theme: config_value(&config, "icon_theme", "Zorin"),
             cursor_theme: config_value(&config, "cursor_theme", "Adwaita"),
+            cursor_color: {
+                let c = config_value(&config, "cursor_color", "default");
+                if c == "default" || cursor_rgb(&c).is_some() {
+                    c
+                } else {
+                    "default".to_string()
+                }
+            },
             theme_mode: config_value(&config, "theme_mode", "dark"),
             taskbar_align: config_value(&config, "taskbar_align", "center"),
             sidebar_compact: config_value(&config, "settings_sidebar_compact", "false") == "true",
@@ -384,6 +404,7 @@ impl SettingsApp {
         cfg.insert("gtk_theme".into(), self.gtk_theme.clone());
         cfg.insert("icon_theme".into(), self.icon_theme.clone());
         cfg.insert("cursor_theme".into(), self.cursor_theme.clone());
+        cfg.insert("cursor_color".into(), self.cursor_color.clone());
         cfg.insert("theme_mode".into(), self.theme_mode.clone());
         cfg.insert("taskbar_align".into(), self.taskbar_align.clone());
         cfg.insert(
@@ -544,17 +565,17 @@ impl SettingsApp {
         self.apps = rows;
     }
 
-    /// Push the selected GTK theme, icon pack, cursor, colour mode, accent and
-    /// window theme to every layer at once: GTK 3/4 apps, GVfs settings,
-    /// labwc window decorations/menus and the Infinity shell (through
-    /// settings.conf). No restart or manual reload is needed.
-    fn apply_theme_system(&mut self) {
-        let accent = accent_hex(&self.accent);
-        let light = self.theme_mode == "light";
-        let dark_flag = if light { "0" } else { "1" };
+    /// Effective XCursor theme name: the selected theme, or a generated
+    /// recolored copy when a cursor colour other than "default" is selected.
+    fn effective_cursor_theme(&self) -> String {
+        ensure_cursor_theme(&self.cursor_theme, &self.cursor_color)
+    }
+
+    fn write_gtk_settings(&self, cursor_theme: &str) {
+        let dark_flag = if self.theme_mode == "light" { "0" } else { "1" };
         let gtk_ini = format!(
             "[Settings]\ngtk-theme-name={}\ngtk-icon-theme-name={}\ngtk-cursor-theme-name={}\ngtk-cursor-theme-size={}\ngtk-application-prefer-dark-theme={}\ngtk-font-name=DejaVu Sans 10\n",
-            self.gtk_theme, self.icon_theme, self.cursor_theme, self.cursor_size, dark_flag
+            self.gtk_theme, self.icon_theme, cursor_theme, self.cursor_size, dark_flag
         );
         for de in ["gtk-3.0", "gtk-4.0"] {
             let _ = write_file(
@@ -562,14 +583,88 @@ impl SettingsApp {
                 &gtk_ini,
             );
         }
+    }
+
+    fn write_labwc_env(&self, cursor_theme: &str) {
         let env_path = format!("{}/.config/labwc/environment", home_dir().display());
         let _ = write_file(
             &env_path,
             &format!(
                 "XKB_DEFAULT_LAYOUT={}\nXCURSOR_SIZE={}\nXCURSOR_THEME={}\n",
-                self.layout, self.cursor_size, self.cursor_theme
+                self.layout, self.cursor_size, cursor_theme
             ),
         );
+    }
+
+    /// Replace the <libinput> block in the generated labwc rc.xml (root
+    /// element <labwc_config>), so natural scroll and tap-to-click apply live.
+    fn apply_libinput_settings(&self) {
+        let rc_path = format!("{}/.config/labwc/rc.xml", home_dir().display());
+        if let Ok(rc_text) = fs::read_to_string(&rc_path) {
+            if rc_text.contains("</labwc_config>") || rc_text.contains("</openbox_config>") {
+                let _ = write_file(
+                    &rc_path,
+                    &update_libinput(&rc_text, self.natural_scroll, self.tap_click),
+                );
+            }
+        }
+    }
+
+    /// Apply cursor theme, size, colour, natural scrolling and tap-to-click to
+    /// labwc/XCursor (environment + rc.xml), GTK 3/4 settings and gsettings.
+    fn apply_pointer_settings(&mut self) {
+        if !CURSOR_THEMES.contains(&self.cursor_theme.as_str()) {
+            self.cursor_theme = "Adwaita".to_string();
+        }
+        if self.cursor_color != "default" && cursor_rgb(&self.cursor_color).is_none() {
+            self.cursor_color = "default".to_string();
+        }
+        self.cursor_size = self.cursor_size.clamp(16, 64);
+        let cursor_theme = self.effective_cursor_theme();
+        self.write_gtk_settings(&cursor_theme);
+        self.write_labwc_env(&cursor_theme);
+        let _ = Command::new("gsettings")
+            .args([
+                "set",
+                "org.gnome.desktop.interface",
+                "cursor-theme",
+                cursor_theme.as_str(),
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let size = self.cursor_size.to_string();
+        let _ = Command::new("gsettings")
+            .args([
+                "set",
+                "org.gnome.desktop.interface",
+                "cursor-size",
+                &size,
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        self.apply_libinput_settings();
+        let _ = Command::new("labwc").arg("--reconfigure").status();
+        self.save_config();
+        self.status = format!(
+            "Pointer theme '{}', {} px, {} colour applied",
+            self.cursor_theme, self.cursor_size, self.cursor_color
+        );
+    }
+
+    /// Push the selected GTK theme, icon pack, cursor, colour mode, accent and
+    /// window theme to every layer at once: GTK 3/4 apps, GVfs settings,
+    /// labwc window decorations/menus and the Infinity shell (through
+    /// settings.conf). No restart or manual reload is needed.
+    fn apply_theme_system(&mut self) {
+        let accent = accent_hex(&self.accent);
+        let light = self.theme_mode == "light";
+        // A custom cursor colour uses a generated Xcursor theme name;
+        // "default" returns the plain selected theme name.
+        let cursor_theme = self.effective_cursor_theme();
+        self.write_gtk_settings(&cursor_theme);
+        self.write_labwc_env(&cursor_theme);
         // Window decorations, menus and window switcher follow the accent and
         // dark/light mode. labwc reads themerc-override before the system theme.
         let (title_bg, inactive_bg, text, dim, hover, border) = if light {
@@ -591,7 +686,8 @@ impl SettingsApp {
         // these live through the XSettings/GVfs settings daemon when present.
         let gtk_theme = self.gtk_theme.clone();
         let icon_theme = self.icon_theme.clone();
-        let cursor_theme = self.cursor_theme.clone();
+        // libadwaita apps (GNOME Software) follow org.gnome.desktop.interface
+        // color-scheme, not the GTK settings.ini dark flag.
         let scheme = if light { "default" } else { "prefer-dark" };
         let size = self.cursor_size.to_string();
         // Run gsettings with argv, never through a shell: theme names come
@@ -665,13 +761,8 @@ impl SettingsApp {
     }
 
     fn apply_keyboard(&mut self) {
-        let labwc_dir = format!("{}/.config/labwc", home_dir().display());
-        let env_path = format!("{labwc_dir}/environment");
-        let content = format!(
-            "XKB_DEFAULT_LAYOUT={}\nXCURSOR_SIZE={}\nXCURSOR_THEME=Adwaita\n",
-            self.layout, self.cursor_size
-        );
-        let _ = write_file(&env_path, &content);
+        let cursor_theme = self.effective_cursor_theme();
+        self.write_labwc_env(&cursor_theme);
         let _ = write_system_file(
             "/etc/default/keyboard",
             &format!(
@@ -679,15 +770,9 @@ impl SettingsApp {
                 self.layout
             ),
         );
-        let rc_path = format!("{labwc_dir}/rc.xml");
-        if let Ok(rc_text) = fs::read_to_string(&rc_path) {
-            if rc_text.contains("</openbox_config>") {
-                let _ = write_file(
-                    &rc_path,
-                    &update_libinput(&rc_text, self.natural_scroll, self.tap_click),
-                );
-            }
-        }
+        // rc.xml is generated from the labwc template, so its root element is
+        // <labwc_config> (the old </openbox_config> check never matched).
+        self.apply_libinput_settings();
         let _ = Command::new("labwc").arg("--reconfigure").status();
         self.save_config();
         self.status = format!(
@@ -821,6 +906,13 @@ impl SettingsApp {
             });
         });
         ui.add_space(14.0);
+        let list_h = (ui.available_height() - 30.0).max(80.0);
+        egui::ScrollArea::vertical()
+            .id_salt("settings-sidebar-scroll")
+            .max_height(list_h)
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+            .show(ui, |ui| {
         for section in Section::ALL {
             let selected = self.section == *section;
             let width = ui.available_width();
@@ -863,6 +955,7 @@ impl SettingsApp {
                 self.status.clear();
             }
         }
+            });
         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
             ui.add_space(8.0);
             if !compact {
@@ -1023,25 +1116,47 @@ impl SettingsApp {
                 );
             });
         });
-        card(ui, "Power", |ui| {
-            ui.horizontal(|ui| {
-                if button(ui, "Restart") {
-                    if !run_power("reboot") {
-                        self.status =
-                            "Could not restart (infinity-power helper unavailable)".to_string();
+        egui::Frame::none()
+            .fill(SURFACE)
+            .rounding(Rounding::same(10.0))
+            .stroke(Stroke::new(1.0, BORDER))
+            .inner_margin(Margin {
+                left: 16.0,
+                right: 16.0,
+                top: 14.0,
+                bottom: 16.0,
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("Power").size(15.5).strong());
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if button(ui, "Restart") {
+                        if !run_power("reboot") {
+                            self.status =
+                                "Could not restart (infinity-power helper unavailable)".to_string();
+                        }
                     }
-                }
-                if button(ui, "Power off") {
-                    if !run_power("poweroff") {
-                        self.status =
-                            "Could not power off (infinity-power helper unavailable)".to_string();
+                    if button(ui, "Power off") {
+                        if !run_power("poweroff") {
+                            self.status =
+                                "Could not power off (infinity-power helper unavailable)"
+                                    .to_string();
+                        }
                     }
-                }
-                if button(ui, "Task Manager") {
-                    let _ = Command::new("infinity-task-manager").spawn();
-                }
+                    ui.add_space(4.0);
+                    // Thin split between the power actions and Task Manager.
+                    let (divider, _) =
+                        ui.allocate_exact_size(egui::vec2(1.0, 22.0), egui::Sense::hover());
+                    ui.painter().rect_filled(divider, Rounding::same(0.0), BORDER);
+                    ui.add_space(4.0);
+                    if button(ui, "Task Manager") {
+                        let _ = Command::new("infinity-task-manager").spawn();
+                    }
+                });
+                ui.add_space(2.0);
             });
-        });
+        ui.add_space(10.0);
         card(ui, "Battery & idle", |ui| {
             let mut changed = ui
                 .checkbox(&mut self.idle_enabled, "Enable idle actions (dim, lock, suspend)")
@@ -1235,6 +1350,8 @@ impl SettingsApp {
                     .color(TEXT_DIM),
             );
             ui.add_space(4.0);
+            let prev_mode = self.theme_mode.clone();
+            let prev_align = self.taskbar_align.clone();
             ui.horizontal(|ui| {
                 ui.label("Mode");
                 egui::ComboBox::from_id_salt("theme-mode")
@@ -1261,7 +1378,12 @@ impl SettingsApp {
                         }
                     });
             });
+            if self.theme_mode != prev_mode || self.taskbar_align != prev_align {
+                self.apply_theme_system();
+            }
             ui.add_space(6.0);
+            let prev_gtk = self.gtk_theme.clone();
+            let prev_icon = self.icon_theme.clone();
             ui.horizontal(|ui| {
                 ui.label("GTK theme");
                 egui::ComboBox::from_id_salt("gtk-theme")
@@ -1283,7 +1405,12 @@ impl SettingsApp {
                         }
                     });
             });
+            if self.gtk_theme != prev_gtk || self.icon_theme != prev_icon {
+                self.apply_theme_system();
+            }
             ui.add_space(6.0);
+            let prev_cursor = self.cursor_theme.clone();
+            let prev_color = self.cursor_color.clone();
             ui.horizontal(|ui| {
                 ui.label("Cursor");
                 egui::ComboBox::from_id_salt("cursor-theme")
@@ -1294,20 +1421,40 @@ impl SettingsApp {
                             ui.selectable_value(&mut self.cursor_theme, (*id).to_string(), *id);
                         }
                     });
+                ui.add_space(8.0);
+                ui.label("Colour");
+                egui::ComboBox::from_id_salt("cursor-color")
+                    .selected_text(
+                        CURSOR_COLORS
+                            .iter()
+                            .find(|(id, _, _)| *id == self.cursor_color)
+                            .map(|(_, name, _)| *name)
+                            .unwrap_or("Default"),
+                    )
+                    .width(110.0)
+                    .show_ui(ui, |ui| {
+                        for (id, name, _) in CURSOR_COLORS {
+                            ui.selectable_value(&mut self.cursor_color, (*id).to_string(), *name);
+                        }
+                    });
                 ui.add_space(10.0);
                 if primary_button(ui, "Apply theme system-wide", true) {
                     self.apply_theme_system();
                 }
-                if button(ui, "Reset Infinity defaults") {
-                    self.gtk_theme = "ZorinBlue-Dark".into();
-                    self.icon_theme = "Zorin".into();
-                    self.cursor_theme = "Adwaita".into();
-                    self.theme_mode = "dark".into();
-                    self.accent = "cyan".into();
-                    self.taskbar_align = "center".into();
-                    self.apply_theme_system();
-                }
             });
+            if self.cursor_theme != prev_cursor || self.cursor_color != prev_color {
+                self.apply_theme_system();
+            }
+            if button(ui, "Reset Infinity defaults") {
+                self.gtk_theme = "ZorinBlue-Dark".into();
+                self.icon_theme = "Zorin".into();
+                self.cursor_theme = "Adwaita".into();
+                self.cursor_color = "default".into();
+                self.theme_mode = "dark".into();
+                self.accent = "cyan".into();
+                self.taskbar_align = "center".into();
+                self.apply_theme_system();
+            }
             ui.add_space(4.0);
             ui.label(
                 RichText::new("Apply writes GTK 3/4 settings, GVfs settings, labwc window decorations and Infinity shell settings, then reloads labwc.")
@@ -1327,7 +1474,7 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 if primary_button(ui, "Turn Wi-Fi on", !self.busy) {
                     self.start_job("Enabling Wi-Fi...", || {
-                        let out = cmd_output("rfkill", &["unblock", "wifi"]);
+                        let out = cmd_output("rfkill", &["unblock", "all"]);
                         let radio = cmd_output("nmcli", &["radio", "wifi", "on"]);
                         std::thread::sleep(Duration::from_millis(1200));
                         let scan = cmd_output(
@@ -1606,12 +1753,60 @@ impl SettingsApp {
     }
 
     fn draw_mouse(&mut self, ui: &mut egui::Ui) {
-        section_title(ui, "Mouse & touchpad", "Pointer size, scrolling and tap-to-click");
-        card(ui, "Mouse and touchpad", |ui| {
+        section_title(
+            ui,
+            "Mouse & touchpad",
+            "Pointer theme, size, colour, scrolling and tap-to-click",
+        );
+        card(ui, "Pointer and touchpad", |ui| {
             ui.horizontal(|ui| {
+                ui.label("Pointer theme");
+                egui::ComboBox::from_id_salt("mouse-cursor-theme")
+                    .selected_text(&self.cursor_theme)
+                    .width(190.0)
+                    .show_ui(ui, |ui| {
+                        for id in CURSOR_THEMES {
+                            ui.selectable_value(&mut self.cursor_theme, (*id).to_string(), *id);
+                        }
+                    });
+                ui.add_space(8.0);
                 ui.label("Pointer size");
                 ui.add(egui::Slider::new(&mut self.cursor_size, 16..=64).suffix(" px"));
             });
+            ui.add_space(2.0);
+            ui.label("Pointer colour");
+            ui.horizontal_wrapped(|ui| {
+                for (id, name, color) in CURSOR_COLORS {
+                    let selected = self.cursor_color == *id;
+                    let text_color = if matches!(*id, "default" | "white") {
+                        Color32::BLACK
+                    } else {
+                        Color32::WHITE
+                    };
+                    let resp = ui.add_sized(
+                        [84.0, 34.0],
+                        egui::Button::new(
+                            RichText::new(*name).color(text_color).strong(),
+                        )
+                        .fill(*color)
+                        .rounding(Rounding::same(7.0))
+                        .stroke(if selected {
+                            Stroke::new(2.5, Color32::WHITE)
+                        } else {
+                            Stroke::NONE
+                        }),
+                    );
+                    if resp.clicked() {
+                        self.cursor_color = (*id).to_string();
+                    }
+                }
+            });
+            ui.label(
+                RichText::new("A colour other than Default writes an Infinity Xcursor theme into ~/.local/share/icons, so labwc, XWayland and GTK apps all use the same pointer.")
+                    .size(11.0)
+                    .color(TEXT_DIM),
+            );
+            ui.add_space(4.0);
             ui.checkbox(&mut self.natural_scroll, "Natural scrolling (touchpad)");
             ui.checkbox(&mut self.tap_click, "Tap to click");
             ui.add_space(10.0);
@@ -1637,11 +1832,10 @@ impl SettingsApp {
             });
             ui.add_space(8.0);
             if primary_button(ui, "Apply pointer settings", true) {
-                self.apply_keyboard();
-                self.status = "Pointer settings applied".to_string();
+                self.apply_pointer_settings();
             }
             ui.label(
-                RichText::new("Settings are written to labwc (environment + rc.xml) and reloaded with labwc --reconfigure.")
+                RichText::new("Pointer theme, size and colour are written to ~/.config/labwc/environment, GTK 3/4 settings and gsettings (XCURSOR_THEME / XCURSOR_SIZE / cursor-theme / cursor-size). Natural scrolling and tap-to-click update the <libinput> block in ~/.config/labwc/rc.xml. Everything reloads with labwc --reconfigure.")
                     .size(11.5)
                     .color(TEXT_DIM),
             );
@@ -1793,6 +1987,177 @@ fn slider_save_on_release(
     response.drag_stopped() || (response.changed() && !response.dragged())
 }
 
+/// Target colour for a generated Xcursor theme. "default" keeps the base
+/// theme unchanged.
+fn cursor_rgb(id: &str) -> Option<(u8, u8, u8)> {
+    match id {
+        "white" => Some((0xFF, 0xFF, 0xFF)),
+        "black" => Some((0x10, 0x12, 0x16)),
+        "blue" => Some((0x3B, 0x82, 0xF6)),
+        "cyan" => Some((0x63, 0xE2, 0xFF)),
+        "green" => Some((0x4A, 0xDE, 0x80)),
+        "orange" => Some((0xFB, 0x92, 0x3C)),
+        "pink" => Some((0xF4, 0x72, 0xB6)),
+        _ => None,
+    }
+}
+
+fn safe_theme_name(theme: &str) -> String {
+    let name: String = theme
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if name.is_empty() {
+        "Adwaita".to_string()
+    } else {
+        name
+    }
+}
+
+fn cursor_source_dir(theme: &str) -> Option<std::path::PathBuf> {
+    let home = home_dir();
+    let candidates = [
+        home.join(".local/share/icons").join(theme).join("cursors"),
+        home.join(".icons").join(theme).join("cursors"),
+        std::path::PathBuf::from("/usr/share/icons")
+            .join(theme)
+            .join("cursors"),
+        std::path::PathBuf::from("/usr/share/pixmaps")
+            .join(theme)
+            .join("cursors"),
+        std::path::PathBuf::from("/usr/share/cursors/xorg-x11")
+            .join(theme)
+            .join("cursors"),
+    ];
+    candidates.into_iter().find(|p| p.is_dir())
+}
+
+fn read_le_u32(data: &[u8], off: usize) -> Option<u32> {
+    let b = data.get(off..off + 4)?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Recolour every Xcursor image chunk while keeping the alpha channel. The
+/// shading (dark outline, bright edge) is preserved: each pixel keeps its
+/// luminance and takes the target hue. Unknown chunks are copied unchanged.
+fn recolor_xcursor(data: &[u8], rgb: (u8, u8, u8)) -> Vec<u8> {
+    let mut out = data.to_vec();
+    if data.len() < 16 || read_le_u32(data, 0) != Some(0x7275_6358) {
+        return out;
+    }
+    let ntoc = read_le_u32(data, 12).unwrap_or(0) as usize;
+    for i in 0..ntoc {
+        let toc = 16 + i * 12;
+        let ctype = match read_le_u32(data, toc) {
+            Some(v) => v,
+            None => break,
+        };
+        if ctype != 0xfffd_0002 {
+            continue;
+        }
+        let pos = match read_le_u32(data, toc + 8) {
+            Some(v) => v as usize,
+            None => continue,
+        };
+        let width = match read_le_u32(data, pos + 16) {
+            Some(v) => v as usize,
+            None => continue,
+        };
+        let height = match read_le_u32(data, pos + 20) {
+            Some(v) => v as usize,
+            None => continue,
+        };
+        let pix_off = pos + 36;
+        let count = width.saturating_mul(height);
+        if count == 0 {
+            continue;
+        }
+        let Some(end) = pix_off.checked_add(count.saturating_mul(4)) else {
+            continue;
+        };
+        if end > data.len() {
+            continue;
+        }
+        for j in 0..count {
+            let o = pix_off + j * 4;
+            let px = u32::from_le_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
+            let a = px >> 24;
+            if a == 0 {
+                continue;
+            }
+            let ur = ((px >> 16) & 0xff) * 255 / a;
+            let ug = ((px >> 8) & 0xff) * 255 / a;
+            let ub = (px & 0xff) * 255 / a;
+            let lum = (0.2126 * ur as f32 + 0.7152 * ug as f32 + 0.0722 * ub as f32) / 255.0;
+            let shade = 0.25 + 0.75 * lum.clamp(0.0, 1.0);
+            let nr = (rgb.0 as f32 * shade).round().clamp(0.0, 255.0) as u32;
+            let ng = (rgb.1 as f32 * shade).round().clamp(0.0, 255.0) as u32;
+            let nb = (rgb.2 as f32 * shade).round().clamp(0.0, 255.0) as u32;
+            let npx = (a << 24) | ((nr * a / 255) << 16) | ((ng * a / 255) << 8) | (nb * a / 255);
+            out[o..o + 4].copy_from_slice(&npx.to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Return the theme name to give XCURSOR_THEME / GTK / gsettings. For a
+/// colour other than "default" this creates ~/.local/share/icons/
+/// Infinity-<theme>-<colour> from the base theme once; if the base theme is
+/// missing or the copy fails, the plain theme name is used.
+fn ensure_cursor_theme(theme: &str, color: &str) -> String {
+    let base = safe_theme_name(theme);
+    let Some(rgb) = cursor_rgb(color) else {
+        return base;
+    };
+    let Some(src) = cursor_source_dir(theme).or_else(|| cursor_source_dir(&base)) else {
+        return base;
+    };
+    let gen = format!("Infinity-{base}-{color}");
+    let icons_dir = home_dir().join(".local/share/icons");
+    let dest_root = icons_dir.join(&gen);
+    if dest_root.join("cursors").is_dir() {
+        return gen;
+    }
+    let tmp = icons_dir.join(format!(".{gen}.tmp"));
+    let _ = fs::remove_dir_all(&tmp);
+    let dest = tmp.join("cursors");
+    if fs::create_dir_all(&dest).is_err() {
+        return base;
+    }
+    if let Ok(entries) = fs::read_dir(&src) {
+        for entry in entries.flatten() {
+            let from = entry.path();
+            let to = dest.join(entry.file_name());
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                if let Ok(target) = fs::read_link(&from) {
+                    let _ = std::os::unix::fs::symlink(target, &to);
+                }
+            } else if ft.is_file() {
+                if let Ok(bytes) = fs::read(&from) {
+                    let colored = if bytes.starts_with(b"Xcur") {
+                        recolor_xcursor(&bytes, rgb)
+                    } else {
+                        bytes
+                    };
+                    let _ = fs::write(&to, colored);
+                }
+            }
+        }
+    }
+    if let Some(theme_dir) = src.parent() {
+        if let Ok(index) = fs::read(theme_dir.join("index.theme")) {
+            let _ = fs::write(tmp.join("index.theme"), index);
+        }
+    }
+    let _ = fs::remove_dir_all(&dest_root);
+    if fs::rename(&tmp, &dest_root).is_err() {
+        let _ = fs::remove_dir_all(&tmp);
+        return base;
+    }
+    gen
+}
+
 /// Add or replace the <libinput> block in labwc rc.xml.
 ///
 /// Categories follow labwc 0.9: `touchpad` matches laptop trackpads (this is
@@ -1815,7 +2180,10 @@ fn update_libinput(rc: &str, natural: bool, tap: bool) -> String {
             return out;
         }
     }
-    if let Some(pos) = rc.rfind("</openbox_config>") {
+    if let Some(pos) = rc
+        .rfind("</labwc_config>")
+        .or_else(|| rc.rfind("</openbox_config>"))
+    {
         format!("{}{}{}", &rc[..pos], block, &rc[pos..])
     } else {
         rc.to_string()
@@ -1860,7 +2228,9 @@ impl eframe::App for SettingsApp {
                     ui.add_space(8.0);
                 }
                 egui::ScrollArea::vertical()
+                    .id_salt("settings-content-scroll")
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                     .show(ui, |ui| {
                         match self.section {
                             Section::System => self.draw_system(ui),

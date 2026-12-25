@@ -35,15 +35,17 @@ The taskbar window list uses `wlr-foreign-toplevel-management` (`src/windows.rs`
 
 Upstream applications are prepared by `scripts/fetch-upstream-apps.sh`:
 
-- **Infinity File Manager** — cloned and built from
-  <https://github.com/zawarbaigofficial/Infinity-File-Manager> (Rust + Slint).
+- **Infinity File Manager** — cloned and built from source (Rust + GTK3) at
+  <https://github.com/zawarbaigofficial/Infinity-File-Manager>.
 - **Brave Browser** — official Debian package, extracted as the default browser.
-- **Infinity Task Manager** — latest release AppImage from
-  <https://github.com/zawarbaigofficial/Infinity-Task-Manager>; the image ships
-  an auto-update helper and binds `Ctrl+Shift+Esc`.
-- **Infinity Notepad** — latest x64 release archive from
-  <https://github.com/zawarbaigofficial/InfinityNotepad>; default text editor
-  with a GitHub auto-update helper.
+- **Infinity Task Manager** — cloned and built from source (Rust + GTK4/
+  libadwaita, meson + cargo) at
+  <https://github.com/zawarbaigofficial/Infinity-Task-Manager>; the image binds
+  `Ctrl+Shift+Esc`. The script builds it in an `ubuntu:26.04` container when
+  the host lacks the GTK4/libadwaita dev stack.
+- **Infinity Notepad** — cloned and built from source (Helix fork, Rust) at
+  <https://github.com/zawarbaigofficial/InfinityNotepad>; default text editor,
+  opened inside an Infinity Terminal window.
 - **Zorin OS themes** — cloned from
   <https://github.com/ZorinOS/zorin-desktop-themes> and
   <https://github.com/ZorinOS/zorin-icon-themes> and copied into

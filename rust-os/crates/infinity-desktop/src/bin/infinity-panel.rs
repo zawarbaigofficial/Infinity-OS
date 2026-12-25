@@ -26,8 +26,8 @@ use eframe::egui::{
 };
 
 use infinity_desktop::apps::{
-    self, app_entry, draw_wifi_bars, draw_wifi_glyph, icon_px, launch_external, paint_icon,
-    AppId, APPS, TASKBAR_APPS, TASKBAR_H,
+    self, app_entry, draw_wifi_bars, draw_wifi_glyph, icon_px, launch_desktop_app,
+    launch_external, paint_icon, AppId, DesktopApp, APPS, TASKBAR_H,
 };
 use infinity_desktop::icons::{IconKind, IconSet};
 use infinity_desktop::network::{self, NetworkSnapshot, WifiNetwork};
@@ -145,6 +145,21 @@ fn popup_frame() -> egui::Frame {
 // Taskbar
 // ---------------------------------------------------------------------------
 
+/// One taskbar icon: a pinned app or a running app that is not pinned.
+#[derive(Clone)]
+struct TaskEntry {
+    /// Stable key: built-in slug, `desktop:<id>` or `win:<app_id>`.
+    key: String,
+    /// Key for pin/unpin, empty when the app cannot be pinned.
+    pin_key: String,
+    name: String,
+    builtin: Option<AppId>,
+    desktop: Option<DesktopApp>,
+    app_id: String,
+    windows: Vec<WindowInfo>,
+    open: bool,
+}
+
 struct TaskbarApp {
     window_list: Option<WindowList>,
     windows: Vec<WindowInfo>,
@@ -159,6 +174,9 @@ struct TaskbarApp {
     prefs: DesktopPrefs,
     last_tick: u64,
     icons: IconSet,
+    pinned: Vec<String>,
+    desktops: Vec<DesktopApp>,
+    desktop_scan: Instant,
 }
 
 impl TaskbarApp {
@@ -185,7 +203,103 @@ impl TaskbarApp {
             prefs,
             last_tick: 0,
             icons: IconSet::new(),
+            pinned: apps::load_pin_keys(),
+            desktops: apps::scan_desktop_apps(),
+            desktop_scan: Instant::now(),
         }
+    }
+
+    /// Refresh the pinned keys and the installed-app list (new APT/Flatpak
+    /// installs appear within a few seconds).
+    fn refresh_apps(&mut self) {
+        self.pinned = apps::load_pin_keys();
+        if self.desktop_scan.elapsed() > Duration::from_secs(5) {
+            self.desktop_scan = Instant::now();
+            self.desktops = apps::scan_desktop_apps();
+        }
+    }
+
+    /// Build the taskbar icons: pinned apps first, then running windows that
+    /// are grouped by application under their own icon.
+    fn task_entries(&self) -> Vec<TaskEntry> {
+        let mut out: Vec<TaskEntry> = Vec::new();
+        for key in &self.pinned {
+            if let Some(id) = apps::app_from_slug_any(key) {
+                let app = app_entry(id);
+                let wins: Vec<WindowInfo> = self
+                    .windows
+                    .iter()
+                    .filter(|w| apps::app_window_matches(id, w))
+                    .cloned()
+                    .collect();
+                out.push(TaskEntry {
+                    key: key.clone(),
+                    pin_key: key.clone(),
+                    name: app.name.to_string(),
+                    builtin: Some(id),
+                    desktop: None,
+                    app_id: String::new(),
+                    windows: wins,
+                    open: id == AppId::Network && apps::popup_pid("network").is_some(),
+                });
+            } else if let Some(id) = key.strip_prefix("desktop:") {
+                if let Some(d) = self.desktops.iter().find(|d| d.id == id) {
+                    let wins: Vec<WindowInfo> = self
+                        .windows
+                        .iter()
+                        .filter(|w| apps::desktop_app_matches(d, w))
+                        .cloned()
+                        .collect();
+                    out.push(TaskEntry {
+                        key: key.clone(),
+                        pin_key: key.clone(),
+                        name: d.name.clone(),
+                        builtin: None,
+                        desktop: Some(d.clone()),
+                        app_id: d.id.clone(),
+                        windows: wins,
+                        open: false,
+                    });
+                }
+            }
+        }
+        for w in &self.windows {
+            if out.iter().any(|e| e.windows.iter().any(|ew| ew.id == w.id)) {
+                continue;
+            }
+            let key = apps::window_pin_key(w, &self.desktops);
+            if let Some(entry) = out.iter_mut().find(|e| e.key == key) {
+                entry.windows.push(w.clone());
+                continue;
+            }
+            let (pin_key, name, builtin, desktop) = if let Some(id) = apps::app_from_slug_any(&key) {
+                (key.clone(), app_entry(id).name.to_string(), Some(id), None)
+            } else if let Some(d) = self
+                .desktops
+                .iter()
+                .find(|d| apps::desktop_app_matches(d, w))
+            {
+                (key.clone(), d.name.clone(), None, Some(d.clone()))
+            } else {
+                let name = if !w.app_id.is_empty() {
+                    w.app_id.clone()
+                } else {
+                    w.title.clone()
+                };
+                (String::new(), name, None, None)
+            };
+            out.push(TaskEntry {
+                key,
+                pin_key,
+                name,
+                builtin,
+                desktop,
+                app_id: w.app_id.clone(),
+                windows: vec![w.clone()],
+                open: false,
+            });
+        }
+        out
     }
 
     fn tick(&mut self) {
@@ -226,17 +340,16 @@ impl TaskbarApp {
         } else {
             214.0
         };
+        let entries = self.task_entries();
         let app_slot = 42.0;
         let group_w = 40.0
             + if search_w > 0.0 { 6.0 + search_w + 12.0 } else { 10.0 }
-            + TASKBAR_APPS.len() as f32 * app_slot;
+            + entries.len() as f32 * app_slot;
         let left_mode = self.prefs.taskbar_align == "left";
-        let (group_x, windows_left, windows_limit) = if left_mode {
-            let gx = bar.left() + 10.0;
-            (gx, gx + group_w + 14.0, bar.right() - 270.0)
+        let group_x = if left_mode {
+            bar.left() + 10.0
         } else {
-            let gx = (bar.center().x - group_w / 2.0).max(bar.left() + 24.0);
-            (gx, bar.left() + 10.0, gx - 14.0)
+            (bar.center().x - group_w / 2.0).max(bar.left() + 24.0)
         };
 
         // Start button: four modern panes in cyan / purple gradient tones.
@@ -302,133 +415,116 @@ impl TaskbarApp {
             x += 4.0;
         }
 
-        // Pinned / running apps.
-        for id in TASKBAR_APPS {
-            let app = app_entry(*id);
+        // Pinned and running apps, grouped under one icon per application.
+        // Click: launch, focus/minimize, or open the window picker for a
+        // group. Middle-click: close. Right-click: app menu (pin/unpin,
+        // switch, minimize, maximize, close).
+        for entry in &entries {
             let r = Rect::from_center_size(Pos2::new(x + app_slot / 2.0, center_y), Vec2::splat(40.0));
             x += app_slot;
-            let resp = ui.interact(r, egui::Id::new(("tb-app", app.name)), egui::Sense::click());
-            let running = self.windows.iter().any(|w| apps::app_window_matches(*id, w));
-            let open = match id {
-                AppId::Network => apps::popup_pid("network").is_some(),
-                _ => false,
-            };
-            if resp.hovered() || resp.is_pointer_button_down_on() || open {
+            let resp = ui.interact(r, egui::Id::new(("tb-app", &entry.key)), egui::Sense::click());
+            let running = !entry.windows.is_empty();
+            let active = entry.windows.iter().any(|w| w.activated && !w.minimized);
+            let open = entry.open;
+            if resp.hovered() || resp.is_pointer_button_down_on() || open || active {
                 p.rect_filled(r, Rounding::same(8.0), theme::ELEVATED);
             }
+            if active {
+                p.rect_stroke(r, Rounding::same(8.0), Stroke::new(1.0, theme::BORDER_STRONG));
+            }
             let tile = Rect::from_center_size(r.center(), Vec2::splat(30.0));
-            let tex = self.icons.texture(ui.ctx(), app.icon, icon_px(ui.ctx(), tile));
-            paint_icon(ui, tile, tex.as_ref(), app.icon);
-            if running || open {
+            let px = icon_px(ui.ctx(), tile);
+            let tex = if let Some(id) = entry.builtin {
+                self.icons.texture(ui.ctx(), app_entry(id).icon, px)
+            } else if let Some(d) = &entry.desktop {
+                self.icons
+                    .texture_for_name(ui.ctx(), &d.icon, px)
+                    .or_else(|| self.icons.texture_for_window(ui.ctx(), &d.id, &d.name, px))
+            } else {
+                self.icons
+                    .texture_for_window(ui.ctx(), &entry.app_id, &entry.name, px)
+            };
+            let kind = entry
+                .builtin
+                .map(|id| app_entry(id).icon)
+                .unwrap_or(IconKind::Generic);
+            paint_icon(ui, tile, tex.as_ref(), kind);
+            // Active window: wide accent pill. Running only: short accent pill.
+            if active {
                 p.rect_filled(
                     Rect::from_center_size(
                         Pos2::new(r.center().x, r.bottom() - 1.0),
-                        Vec2::new(14.0, 3.0),
+                        Vec2::new(18.0, 3.0),
                     ),
                     Rounding::same(1.5),
                     self.prefs.accent,
                 );
+            } else if running || open {
+                p.rect_filled(
+                    Rect::from_center_size(
+                        Pos2::new(r.center().x, r.bottom() - 1.0),
+                        Vec2::new(8.0, 3.0),
+                    ),
+                    Rounding::same(1.5),
+                    self.prefs.accent.gamma_multiply(0.6),
+                );
             }
             if resp.clicked() {
-                if *id == AppId::Network {
+                if entry.builtin == Some(AppId::Network) {
                     apps::toggle_popup("network", &["--network"]);
-                } else if !launch_external(*id) {
-                    apps::open_popup("toast", &["--toast", &format!("Could not open {}", app.name)]);
-                }
-            }
-            if resp.hovered() {
-                resp.on_hover_text(app.name);
-            }
-        }
-
-        // Open windows (wlr-foreign-toplevel-management): click to focus (or
-        // minimize the focused window), middle-click to close, right-click for
-        // the window menu.
-        let wins = self.windows.clone();
-        let avail = (windows_limit - windows_left).max(0.0);
-        if !wins.is_empty() && avail > 84.0 {
-            let count = wins.len().min(8) as f32;
-            let bw = (avail / count).clamp(72.0, 172.0);
-            let mut wx = windows_left;
-            for w in wins.iter().take(8) {
-                if wx + bw > windows_limit + 0.5 {
-                    break;
-                }
-                let r = Rect::from_min_size(
-                    Pos2::new(wx, center_y - 20.0),
-                    Vec2::new(bw - 4.0, 40.0),
-                );
-                let id = egui::Id::new(("tb-win", w.id));
-                let resp = ui.interact(r, id, egui::Sense::click());
-                if w.activated {
-                    p.rect_filled(r, Rounding::same(8.0), theme::ELEVATED);
-                    p.rect_stroke(r, Rounding::same(8.0), Stroke::new(1.0, theme::BORDER_STRONG));
-                } else if resp.hovered() {
-                    p.rect_filled(r, Rounding::same(8.0), theme::HOVER);
-                }
-                if w.activated {
-                    p.rect_filled(
-                        Rect::from_center_size(
-                            Pos2::new(r.center().x, r.bottom() - 1.0),
-                            Vec2::new(18.0, 3.0),
-                        ),
-                        Rounding::same(1.5),
-                        self.prefs.accent,
-                    );
-                }
-                let title = if w.title.chars().count() > 2 {
-                    w.title.clone()
-                } else {
-                    w.app_id.clone()
-                };
-                let max_chars = (((r.width() - 34.0) / 6.2).floor() as usize).max(4);
-                let shown: String = if title.chars().count() > max_chars {
-                    let mut t: String = title.chars().take(max_chars.saturating_sub(1)).collect();
-                    t.push('…');
-                    t
-                } else {
-                    title
-                };
-                let icon_rect = Rect::from_center_size(
-                    Pos2::new(r.left() + 16.0, r.center().y),
-                    Vec2::splat(20.0),
-                );
-                let px = icon_px(ui.ctx(), icon_rect);
-                let tex = match apps::app_id_for_window(w) {
-                    Some(aid) => self.icons.texture(ui.ctx(), app_entry(aid).icon, px),
-                    None => self
-                        .icons
-                        .texture_for_window(ui.ctx(), &w.app_id, &w.title, px),
-                };
-                paint_icon(ui, icon_rect, tex.as_ref(), IconKind::Generic);
-                p.text(
-                    Pos2::new(r.left() + 29.0, r.center().y),
-                    Align2::LEFT_CENTER,
-                    &shown,
-                    FontId::proportional(11.5),
-                    if w.minimized { theme::TEXT_DIM } else { theme::TEXT },
-                );
-                if resp.clicked() {
+                } else if entry.windows.is_empty() {
+                    let ok = if let Some(id) = entry.builtin {
+                        launch_external(id)
+                    } else if let Some(d) = &entry.desktop {
+                        launch_desktop_app(d)
+                    } else {
+                        false
+                    };
+                    if !ok {
+                        apps::open_popup(
+                            "toast",
+                            &["--toast", &format!("Could not open {}", entry.name)],
+                        );
+                    }
+                } else if entry.windows.len() == 1 {
                     if let Some(list) = &self.window_list {
+                        let w = &entry.windows[0];
                         if w.activated && !w.minimized {
                             list.send(w.id, WindowCmd::Minimize);
                         } else {
                             list.send(w.id, WindowCmd::Activate);
                         }
                     }
+                } else {
+                    apps::open_popup("windowpick", &["--windowpick", &entry.key]);
                 }
-                if resp.middle_clicked() {
-                    if let Some(list) = &self.window_list {
+            }
+            if resp.middle_clicked() {
+                if let Some(list) = &self.window_list {
+                    for w in &entry.windows {
                         list.send(w.id, WindowCmd::Close);
                     }
                 }
-                if resp.secondary_clicked() {
-                    apps::open_popup("windowmenu", &["--windowmenu", &w.app_id, &w.title]);
-                }
-                if resp.hovered() {
-                    resp.on_hover_text(format!("{}  ({})", w.title, w.app_id));
-                }
-                wx += bw;
+            }
+            if resp.secondary_clicked() {
+                apps::open_popup(
+                    "windowmenu",
+                    &[
+                        "--windowmenu",
+                        &entry.app_id,
+                        "",
+                        &entry.pin_key,
+                        &entry.name,
+                    ],
+                );
+            }
+            if resp.hovered() {
+                let tip = if entry.windows.len() > 1 {
+                    format!("{} — {} windows", entry.name, entry.windows.len())
+                } else {
+                    entry.name.clone()
+                };
+                resp.on_hover_text(tip);
             }
         }
 
@@ -612,6 +708,7 @@ impl eframe::App for TaskbarApp {
             }
         }
         self.tick();
+        self.refresh_apps();
         // Repaint once a second for the clock and to react to window changes.
         ctx.request_repaint_after(Duration::from_secs(1));
         egui::CentralPanel::default()
@@ -632,6 +729,9 @@ struct StartApp {
     icons: IconSet,
     close: PopupClose,
     prefs: DesktopPrefs,
+    /// Installed `.desktop` apps scanned when the Start menu opens.
+    desktops: Vec<DesktopApp>,
+    pinned: Vec<String>,
 }
 
 impl StartApp {
@@ -642,6 +742,8 @@ impl StartApp {
             icons: IconSet::new(),
             close: PopupClose::new(),
             prefs: system::load_prefs(),
+            desktops: apps::scan_desktop_apps(),
+            pinned: apps::load_pin_keys(),
         }
     }
 }
@@ -655,6 +757,8 @@ impl eframe::App for StartApp {
         ctx.request_repaint_after(Duration::from_millis(200));
         let query = self.search.to_lowercase();
         let mut launch: Option<AppId> = None;
+        let mut launch_desktop: Option<DesktopApp> = None;
+        let mut pin_toggle: Option<String> = None;
         let mut do_power_off = false;
         let mut do_restart = false;
         let mut do_lock = false;
@@ -664,6 +768,13 @@ impl eframe::App for StartApp {
             .map(|app| (app.id, self.icons.texture(ctx, app.icon, start_px)))
             .collect();
         let accent = self.prefs.accent;
+        let desktops = self.desktops.clone();
+        let pinned = self.pinned.clone();
+        let matches = |name: &str, subtitle: &str| {
+            query.is_empty()
+                || name.to_lowercase().contains(&query)
+                || subtitle.to_lowercase().contains(&query)
+        };
 
         egui::CentralPanel::default()
             .frame(popup_frame())
@@ -679,27 +790,26 @@ impl eframe::App for StartApp {
                     self.focus_search = false;
                 }
                 ui.add_space(8.0);
-                ui.label(
-                    RichText::new("Pinned")
-                        .color(theme::TEXT_DIM)
-                        .size(11.0)
-                        .strong(),
-                );
-                ui.add_space(2.0);
                 egui::ScrollArea::vertical()
+                    .id_salt("start-scroll")
                     .max_height(336.0)
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                     .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("Pinned")
+                                .color(theme::TEXT_DIM)
+                                .size(11.0)
+                                .strong(),
+                        );
+                        ui.add_space(2.0);
                         egui::Grid::new("start-pinned-grid")
                             .num_columns(4)
                             .spacing([6.0, 6.0])
                             .show(ui, |ui| {
                                 let mut col = 0;
                                 for app in APPS {
-                                    if !query.is_empty()
-                                        && !app.name.to_lowercase().contains(&query)
-                                        && !app.subtitle.to_lowercase().contains(&query)
-                                    {
+                                    if !matches(app.name, app.subtitle) {
                                         continue;
                                     }
                                     let (tile, resp) = ui.allocate_exact_size(
@@ -737,6 +847,21 @@ impl eframe::App for StartApp {
                                     if resp.clicked() {
                                         launch = Some(app.id);
                                     }
+                                    let key = apps::app_slug(app.id).to_string();
+                                    resp.context_menu(|ui| {
+                                        let is_pinned = pinned.iter().any(|k| k == &key);
+                                        if ui
+                                            .button(if is_pinned {
+                                                "Unpin from taskbar"
+                                            } else {
+                                                "Pin to taskbar"
+                                            })
+                                            .clicked()
+                                        {
+                                            pin_toggle = Some(key.clone());
+                                            ui.close_menu();
+                                        }
+                                    });
                                     if resp.hovered() {
                                         resp.on_hover_text(app.subtitle);
                                     }
@@ -745,6 +870,121 @@ impl eframe::App for StartApp {
                                         col = 0;
                                         ui.end_row();
                                     }
+                                }
+                                if col != 0 {
+                                    ui.end_row();
+                                }
+                            });
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new("Installed apps")
+                                .color(theme::TEXT_DIM)
+                                .size(11.0)
+                                .strong(),
+                        );
+                        ui.add_space(2.0);
+                        // Applications discovered from `.desktop` files in
+                        // /usr/share/applications, ~/.local/share/applications
+                        // and the Flatpak export directories.
+                        egui::Grid::new("start-installed-grid")
+                            .num_columns(4)
+                            .spacing([6.0, 6.0])
+                            .show(ui, |ui| {
+                                let mut col = 0;
+                                let mut any = false;
+                                for app in &desktops {
+                                    if !matches(&app.name, &app.comment) {
+                                        continue;
+                                    }
+                                    any = true;
+                                    let (tile, resp) = ui.allocate_exact_size(
+                                        Vec2::new(110.0, 96.0),
+                                        egui::Sense::click(),
+                                    );
+                                    if resp.hovered() {
+                                        ui.painter().rect_filled(
+                                            tile,
+                                            Rounding::same(9.0),
+                                            theme::ELEVATED,
+                                        );
+                                        ui.painter().rect_stroke(
+                                            tile,
+                                            Rounding::same(9.0),
+                                            Stroke::new(1.0, theme::BORDER_STRONG),
+                                        );
+                                    }
+                                    let icon_rect = Rect::from_center_size(
+                                        Pos2::new(tile.center().x, tile.top() + 35.0),
+                                        Vec2::splat(44.0),
+                                    );
+                                    let tex = self
+                                        .icons
+                                        .texture_for_name(ui.ctx(), &app.icon, start_px)
+                                        .or_else(|| {
+                                            self.icons.texture_for_window(
+                                                ui.ctx(),
+                                                &app.id,
+                                                &app.name,
+                                                start_px,
+                                            )
+                                        });
+                                    paint_icon(ui, icon_rect, tex.as_ref(), IconKind::Generic);
+                                    let shown: String = if app.name.chars().count() > 16 {
+                                        let mut t: String =
+                                            app.name.chars().take(15).collect();
+                                        t.push('…');
+                                        t
+                                    } else {
+                                        app.name.clone()
+                                    };
+                                    ui.painter().text(
+                                        Pos2::new(tile.center().x, tile.bottom() - 15.0),
+                                        Align2::CENTER_CENTER,
+                                        shown,
+                                        FontId::proportional(11.5),
+                                        theme::TEXT,
+                                    );
+                                    if resp.clicked() {
+                                        launch_desktop = Some(app.clone());
+                                    }
+                                    let key = format!("desktop:{}", app.id);
+                                    resp.context_menu(|ui| {
+                                        let is_pinned = pinned.iter().any(|k| k == &key);
+                                        if ui
+                                            .button(if is_pinned {
+                                                "Unpin from taskbar"
+                                            } else {
+                                                "Pin to taskbar"
+                                            })
+                                            .clicked()
+                                        {
+                                            pin_toggle = Some(key.clone());
+                                            ui.close_menu();
+                                        }
+                                    });
+                                    if resp.hovered() {
+                                        resp.on_hover_text(if app.comment.is_empty() {
+                                            app.name.clone()
+                                        } else {
+                                            app.comment.clone()
+                                        });
+                                    }
+                                    col += 1;
+                                    if col == 4 {
+                                        col = 0;
+                                        ui.end_row();
+                                    }
+                                }
+                                if !any {
+                                    ui.label(
+                                        RichText::new(if query.is_empty() {
+                                            "No installed applications found"
+                                        } else {
+                                            "No matching installed apps"
+                                        })
+                                        .color(theme::TEXT_DIM)
+                                        .size(11.5),
+                                    );
                                 }
                                 if col != 0 {
                                     ui.end_row();
@@ -792,6 +1032,19 @@ impl eframe::App for StartApp {
                 });
             });
 
+        if let Some(key) = pin_toggle {
+            apps::toggle_pin_key(&key);
+            self.pinned = apps::load_pin_keys();
+        }
+        if let Some(app) = launch_desktop {
+            if !launch_desktop_app(&app) {
+                apps::open_popup(
+                    "toast",
+                    &["--toast", &format!("Could not open {}", app.name)],
+                );
+            }
+            close_self(ctx);
+        }
         if let Some(id) = launch {
             if id == AppId::Network {
                 apps::open_popup("network", &["--network"]);
@@ -960,7 +1213,11 @@ impl eframe::App for QuickApp {
                     });
                 });
                 ui.add_space(6.0);
-
+                egui::ScrollArea::vertical()
+                    .id_salt("quick-scroll")
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
                 let wifi_status = if let Some(ssid) = &snapshot.connected_ssid {
                     format!("Connected to {ssid}")
                 } else if let Some(wired) = &snapshot.connected_wired {
@@ -1100,6 +1357,7 @@ impl eframe::App for QuickApp {
                         ui.label(RichText::new("Infinity OS").color(accent).size(11.0));
                     });
                 });
+                    });
             });
 
         if clear_notifications {
@@ -1263,6 +1521,11 @@ impl eframe::App for NetworkApp {
                     });
                 });
                 ui.add_space(4.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("network-scroll")
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
                 let status = if let Some(ssid) = &snapshot.connected_ssid {
                     format!("Connected to {ssid}")
                 } else if let Some(wired) = &snapshot.connected_wired {
@@ -1330,8 +1593,10 @@ impl eframe::App for NetworkApp {
                 );
                 ui.add_space(2.0);
                 egui::ScrollArea::vertical()
+                    .id_salt("network-list-scroll")
                     .max_height(190.0)
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                     .show(ui, |ui| {
                         if snapshot.networks.is_empty() {
                             ui.add_space(12.0);
@@ -1448,6 +1713,7 @@ impl eframe::App for NetworkApp {
                     ui.add_space(4.0);
                     ui.label(RichText::new(msg).color(theme::TEXT_DIM).size(11.5));
                 }
+                    });
             });
 
         self.net_password = password;
@@ -1511,6 +1777,11 @@ struct WindowMenuApp {
     list: Option<WindowList>,
     target_app: String,
     target_title: String,
+    /// Taskbar pin key of the app (built-in slug or `desktop:<id>`), or empty
+    /// when the app cannot be pinned.
+    pin_key: String,
+    app_name: String,
+    desktops: Vec<DesktopApp>,
     found: Option<WindowInfo>,
     deadline: Instant,
     prefs: DesktopPrefs,
@@ -1518,11 +1789,20 @@ struct WindowMenuApp {
 }
 
 impl WindowMenuApp {
-    fn new(_cc: &eframe::CreationContext<'_>, app_id: String, title: String) -> Self {
+    fn new(
+        _cc: &eframe::CreationContext<'_>,
+        app_id: String,
+        title: String,
+        pin_key: String,
+        app_name: String,
+    ) -> Self {
         Self {
             list: WindowList::start(),
             target_app: app_id,
             target_title: title,
+            pin_key,
+            app_name,
+            desktops: apps::scan_desktop_apps(),
             found: None,
             deadline: Instant::now() + Duration::from_millis(1500),
             prefs: system::load_prefs(),
@@ -1537,7 +1817,23 @@ impl eframe::App for WindowMenuApp {
             close_self(ctx);
             return;
         }
-        if self.found.is_none() {
+        // No window title = app menu for a taskbar icon (pin/unpin and
+        // commands that apply to all windows of the app).
+        let app_menu = self.target_title.is_empty();
+        let mut group: Vec<WindowInfo> = Vec::new();
+        if app_menu {
+            if let Some(list) = &self.list {
+                if let Ok(guard) = list.list.lock() {
+                    group = guard
+                        .iter()
+                        .filter(|w| {
+                            apps::key_matches_window(&self.pin_key, w, &self.desktops)
+                        })
+                        .cloned()
+                        .collect();
+                }
+            }
+        } else if self.found.is_none() {
             if let Some(list) = &self.list {
                 if let Ok(guard) = list.list.lock() {
                     let exact = guard.iter().find(|w| {
@@ -1567,56 +1863,326 @@ impl eframe::App for WindowMenuApp {
                 ctx.request_repaint_after(Duration::from_millis(80));
             }
         }
-        let mut cmd: Option<WindowCmd> = None;
+        // (command, window id; None = every window in the group)
+        let mut cmd: Option<(WindowCmd, Option<u64>)> = None;
+        let mut toggle_pin = false;
         let accent = self.prefs.accent;
+        let pinnable = !self.pin_key.is_empty()
+            && (apps::app_from_slug_any(&self.pin_key).is_some()
+                || self.pin_key.starts_with("desktop:"));
+        let pinned = apps::load_pin_keys().iter().any(|k| k == &self.pin_key);
+        let heading = if app_menu {
+            self.app_name.clone()
+        } else {
+            self.found
+                .as_ref()
+                .map(|w| w.title.chars().take(28).collect::<String>())
+                .unwrap_or_default()
+        };
         egui::CentralPanel::default()
             .frame(popup_frame())
             .show(ctx, |ui| {
-                let Some(win) = &self.found else {
-                    ui.label(RichText::new("…").color(theme::TEXT_DIM));
-                    return;
-                };
-                let title: String = win.title.chars().take(28).collect();
-                ui.label(
-                    RichText::new(title)
-                        .size(11.0)
-                        .color(accent)
-                        .strong(),
-                );
-                ui.add_space(2.0);
-                let mut item = |ui: &mut egui::Ui, label: &str, c: WindowCmd| {
-                    if ui
-                        .add_sized(
-                            [ui.available_width(), 28.0],
-                            egui::Button::new(RichText::new(label).size(12.5))
-                                .fill(Color32::TRANSPARENT)
-                                .rounding(Rounding::same(6.0)),
-                        )
-                        .clicked()
-                    {
-                        cmd = Some(c);
-                    }
-                };
-                item(
-                    ui,
-                    if win.minimized { "Restore window" } else { "Switch to window" },
-                    WindowCmd::Activate,
-                );
-                item(ui, "Minimize", WindowCmd::Minimize);
-                item(
-                    ui,
-                    if win.maximized { "Restore size" } else { "Maximize" },
-                    WindowCmd::Maximize,
-                );
-                item(ui, "Close", WindowCmd::Close);
+                egui::ScrollArea::vertical()
+                    .id_salt("windowmenu-scroll")
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
+                        if !heading.is_empty() {
+                            ui.label(
+                                RichText::new(&heading)
+                                    .size(11.0)
+                                    .color(accent)
+                                    .strong(),
+                            );
+                            ui.add_space(2.0);
+                        }
+                        let item = |ui: &mut egui::Ui, label: &str| -> bool {
+                            ui.add_sized(
+                                [ui.available_width(), 28.0],
+                                egui::Button::new(RichText::new(label).size(12.5))
+                                    .fill(Color32::TRANSPARENT)
+                                    .rounding(Rounding::same(6.0)),
+                            )
+                            .clicked()
+                        };
+                        if app_menu {
+                            if group.is_empty() {
+                                ui.label(
+                                    RichText::new("No open windows")
+                                        .size(11.5)
+                                        .color(theme::TEXT_DIM),
+                                );
+                            } else {
+                                let next = group
+                                    .iter()
+                                    .find(|w| !w.activated || w.minimized)
+                                    .unwrap_or(&group[0])
+                                    .id;
+                                let switch_label = if group.len() > 1 {
+                                    "Switch to next window"
+                                } else if group[0].minimized {
+                                    "Restore window"
+                                } else {
+                                    "Switch to window"
+                                };
+                                if item(ui, switch_label) {
+                                    cmd = Some((WindowCmd::Activate, Some(next)));
+                                }
+                                if item(ui, "Minimize") {
+                                    cmd = Some((WindowCmd::Minimize, None));
+                                }
+                                let max_label = if group.iter().all(|w| w.maximized) {
+                                    "Restore size"
+                                } else {
+                                    "Maximize"
+                                };
+                                if item(ui, max_label) {
+                                    cmd = Some((WindowCmd::Maximize, None));
+                                }
+                                if item(ui, "Close") {
+                                    cmd = Some((WindowCmd::Close, None));
+                                }
+                            }
+                        } else if let Some(win) = &self.found {
+                            if item(
+                                ui,
+                                if win.minimized { "Restore window" } else { "Switch to window" },
+                            ) {
+                                cmd = Some((WindowCmd::Activate, Some(win.id)));
+                            }
+                            if item(ui, "Minimize") {
+                                cmd = Some((WindowCmd::Minimize, Some(win.id)));
+                            }
+                            if item(
+                                ui,
+                                if win.maximized { "Restore size" } else { "Maximize" },
+                            ) {
+                                cmd = Some((WindowCmd::Maximize, Some(win.id)));
+                            }
+                            if item(ui, "Close") {
+                                cmd = Some((WindowCmd::Close, Some(win.id)));
+                            }
+                        } else {
+                            ui.label(RichText::new("…").color(theme::TEXT_DIM));
+                        }
+                        if pinnable {
+                            ui.separator();
+                            if item(
+                                ui,
+                                if pinned {
+                                    "Unpin from taskbar"
+                                } else {
+                                    "Pin to taskbar"
+                                },
+                            ) {
+                                toggle_pin = true;
+                            }
+                        }
+                    });
             });
-        if let Some(c) = cmd {
-            if let Some(win) = &self.found {
-                if let Some(list) = &self.list {
-                    list.send(win.id, c);
-                    std::thread::sleep(Duration::from_millis(80));
+        if toggle_pin {
+            apps::toggle_pin_key(&self.pin_key);
+            close_self(ctx);
+            return;
+        }
+        if let Some((c, id)) = cmd {
+            if let Some(list) = &self.list {
+                match id {
+                    Some(id) => list.send(id, c),
+                    None => {
+                        for w in &group {
+                            list.send(w.id, c);
+                        }
+                    }
                 }
+                std::thread::sleep(Duration::from_millis(80));
             }
+            close_self(ctx);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Window picker: all windows of one taskbar group
+// ---------------------------------------------------------------------------
+
+struct WindowPickApp {
+    list: Option<WindowList>,
+    key: String,
+    title: String,
+    desktops: Vec<DesktopApp>,
+    prefs: DesktopPrefs,
+    close: PopupClose,
+}
+
+impl WindowPickApp {
+    fn new(_cc: &eframe::CreationContext<'_>, key: String) -> Self {
+        let desktops = apps::scan_desktop_apps();
+        let title = if let Some(id) = apps::app_from_slug_any(&key) {
+            app_entry(id).name.to_string()
+        } else if let Some(id) = key.strip_prefix("desktop:") {
+            desktops
+                .iter()
+                .find(|d| d.id == id)
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| id.to_string())
+        } else if let Some(rest) = key.strip_prefix("win:") {
+            rest.strip_prefix("title:").unwrap_or(rest).to_string()
+        } else {
+            "Windows".to_string()
+        };
+        Self {
+            list: WindowList::start(),
+            key,
+            title,
+            desktops,
+            prefs: system::load_prefs(),
+            close: PopupClose::new(),
+        }
+    }
+}
+
+impl eframe::App for WindowPickApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.close.check(ctx) {
+            close_self(ctx);
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_millis(150));
+        let mut wins: Vec<WindowInfo> = Vec::new();
+        if let Some(list) = &self.list {
+            if let Ok(guard) = list.list.lock() {
+                wins = guard
+                    .iter()
+                    .filter(|w| apps::key_matches_window(&self.key, w, &self.desktops))
+                    .cloned()
+                    .collect();
+            }
+        }
+        let mut cmd: Option<(u64, WindowCmd)> = None;
+        let mut close_popup = false;
+        let accent = self.prefs.accent;
+        let title = self.title.clone();
+        egui::CentralPanel::default()
+            .frame(popup_frame())
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&title).size(15.0).strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("✕").clicked() {
+                            close_popup = true;
+                        }
+                    });
+                });
+                ui.label(
+                    RichText::new(format!(
+                        "{} open windows · click to switch",
+                        wins.len()
+                    ))
+                    .size(11.0)
+                    .color(theme::TEXT_DIM),
+                );
+                ui.add_space(4.0);
+                let list_h = (ui.available_height() - 4.0).max(120.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("windowpick-scroll")
+                    .max_height(list_h)
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
+                        if wins.is_empty() {
+                            ui.label(
+                                RichText::new("No open windows")
+                                    .size(12.0)
+                                    .color(theme::TEXT_DIM),
+                            );
+                        }
+                        for w in &wins {
+                            egui::Frame::none()
+                                .fill(if w.activated {
+                                    theme::ELEVATED
+                                } else {
+                                    theme::SURFACE
+                                })
+                                .rounding(Rounding::same(8.0))
+                                .inner_margin(Margin::same(6.0))
+                                .stroke(Stroke::new(
+                                    1.0,
+                                    if w.activated { accent } else { theme::BORDER },
+                                ))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        let label: String = if w.title.chars().count() > 30 {
+                                            let mut t: String =
+                                                w.title.chars().take(29).collect();
+                                            t.push('…');
+                                            t
+                                        } else {
+                                            w.title.clone()
+                                        };
+                                        let btn = ui.add_sized(
+                                            [ui.available_width() - 32.0, 26.0],
+                                            egui::Button::new(
+                                                RichText::new(label).size(12.5),
+                                            )
+                                            .fill(Color32::TRANSPARENT)
+                                            .rounding(Rounding::same(6.0)),
+                                        );
+                                        if btn.clicked() {
+                                            cmd = Some((w.id, WindowCmd::Activate));
+                                        }
+                                        if btn.hovered() {
+                                            btn.clone().on_hover_text(format!(
+                                                "{}  ({})",
+                                                w.title, w.app_id
+                                            ));
+                                        }
+                                        btn.context_menu(|ui| {
+                                            if ui.button("Switch to window").clicked() {
+                                                cmd = Some((w.id, WindowCmd::Activate));
+                                                ui.close_menu();
+                                            }
+                                            if ui.button("Minimize").clicked() {
+                                                cmd = Some((w.id, WindowCmd::Minimize));
+                                                ui.close_menu();
+                                            }
+                                            if ui
+                                                .button(if w.maximized {
+                                                    "Restore size"
+                                                } else {
+                                                    "Maximize"
+                                                })
+                                                .clicked()
+                                            {
+                                                cmd = Some((w.id, WindowCmd::Maximize));
+                                                ui.close_menu();
+                                            }
+                                            if ui.button("Close").clicked() {
+                                                cmd = Some((w.id, WindowCmd::Close));
+                                                ui.close_menu();
+                                            }
+                                        });
+                                        if ui.small_button("✕").on_hover_text("Close window").clicked() {
+                                            cmd = Some((w.id, WindowCmd::Close));
+                                        }
+                                    });
+                                });
+                            ui.add_space(5.0);
+                        }
+                    });
+            });
+        if let Some((id, c)) = cmd {
+            if let Some(list) = &self.list {
+                list.send(id, c);
+                std::thread::sleep(Duration::from_millis(80));
+            }
+            // Closing one window keeps the picker open; switching closes it.
+            if !matches!(c, WindowCmd::Close) {
+                close_self(ctx);
+            }
+        }
+        if close_popup {
             close_self(ctx);
         }
     }
@@ -1717,7 +2283,7 @@ fn load_drives() -> Vec<DriveInfo> {
         .args([
             "-P",
             "-o",
-            "KNAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT,MODEL",
+            "KNAME,NAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT,MODEL",
         ])
         .output();
     let Ok(output) = output else {
@@ -1737,15 +2303,23 @@ fn load_drives() -> Vec<DriveInfo> {
         if kname.starts_with("sr") || kname.starts_with("ram") {
             continue;
         }
+        // Partitions are listed even when the filesystem is not recognised yet
+        // (lsblk/udev can report an empty FSTYPE for a fresh USB or NTFS/exFAT
+        // partition), so the user gets a clear error from udisksctl instead of
+        // a silent "not found". Whole disks need a filesystem (superfloppy).
         if !(kind == "part" || (kind == "disk" && !fstype.is_empty())) {
             continue;
         }
-        if fstype.is_empty()
-            || matches!(
-                fstype.as_str(),
-                "squashfs" | "iso9660" | "udf" | "crypto_LUKS" | "swap" | "LVM2_member"
-            )
-        {
+        if matches!(
+            fstype.as_str(),
+            "squashfs"
+                | "iso9660"
+                | "udf"
+                | "crypto_LUKS"
+                | "swap"
+                | "LVM2_member"
+                | "linux_raid_member"
+        ) {
             continue;
         }
         if mountpoint == "/"
@@ -1769,11 +2343,51 @@ fn load_drives() -> Vec<DriveInfo> {
     drives
 }
 
+/// Turn `udisksctl` stderr into a short, clear message for common failures.
+fn udisks_error_message(action: &str, stderr: &str, stdout: &str) -> String {
+    let raw = if stderr.trim().is_empty() {
+        stdout.trim()
+    } else {
+        stderr.trim()
+    };
+    let low = raw.to_lowercase();
+    if low.contains("busy") {
+        return "The drive is busy. Close files and windows that use it, then try again."
+            .to_string();
+    }
+    if low.contains("not authorized")
+        || low.contains("permission denied")
+        || low.contains("authentication")
+    {
+        return "Permission denied. The disk needs authorization (polkit) to mount."
+            .to_string();
+    }
+    if low.contains("unknown filesystem")
+        || low.contains("unsupported")
+        || low.contains("not supported")
+        || (low.contains("exfat") && low.contains("not"))
+        || (low.contains("ntfs") && low.contains("not"))
+    {
+        return "Unsupported filesystem. NTFS needs ntfs-3g and exFAT needs exfatprogs."
+            .to_string();
+    }
+    if low.contains("no such device") || low.contains("not found") {
+        return "The partition is no longer connected. Press Refresh and try again.".to_string();
+    }
+    let first = raw.lines().next().unwrap_or("").trim();
+    if first.is_empty() {
+        format!("udisksctl {action} failed")
+    } else {
+        first.to_string()
+    }
+}
+
 struct DrivesApp {
     drives: Vec<DriveInfo>,
     rx: Option<Receiver<Vec<DriveInfo>>>,
     action_rx: Option<Receiver<Result<String, String>>>,
     pending_open: bool,
+    last_action: &'static str,
     message: Option<String>,
     close: PopupClose,
 }
@@ -1789,6 +2403,7 @@ impl DrivesApp {
             rx: Some(rx),
             action_rx: None,
             pending_open: false,
+            last_action: "mount",
             message: None,
             close: PopupClose::new(),
         }
@@ -1803,7 +2418,11 @@ impl DrivesApp {
     }
 
     fn run_udisks(&mut self, action: &'static str, kname: &str, open_after: bool) {
-        let device = format!("/dev/{kname}");
+        let device = if kname.starts_with("/dev/") {
+            kname.to_string()
+        } else {
+            format!("/dev/{kname}")
+        };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let output = Command::new("timeout")
@@ -1825,10 +2444,10 @@ impl DrivesApp {
                         } else {
                             Ok(String::new())
                         }
-                    } else if stderr.is_empty() {
-                        Err(format!("udisksctl {action} failed"))
+                    } else if out.status.code() == Some(124) {
+                        Err("The drive did not respond in time. Try again.".to_string())
                     } else {
-                        Err(stderr)
+                        Err(udisks_error_message(action, &stderr, &stdout))
                     }
                 }
                 Err(e) => Err(format!("cannot run udisksctl: {e}")),
@@ -1837,6 +2456,7 @@ impl DrivesApp {
         });
         self.action_rx = Some(rx);
         self.pending_open = open_after;
+        self.last_action = action;
         self.message = Some(if action == "mount" {
             "Mounting…".to_string()
         } else {
@@ -1862,15 +2482,22 @@ impl eframe::App for DrivesApp {
                 self.action_rx = None;
                 match result {
                     Ok(mountpoint) => {
-                        if self.pending_open && !mountpoint.is_empty() {
+                        if self.last_action == "mount" && self.pending_open && !mountpoint.is_empty() {
                             apps::launch_files(&mountpoint);
                             close_self(ctx);
                             return;
                         }
-                        self.message = Some("Unmounted".to_string());
+                        self.message = Some(match (self.last_action, mountpoint.is_empty()) {
+                            ("mount", false) => format!("Mounted at {mountpoint}"),
+                            ("mount", true) => "Mounted".to_string(),
+                            _ => "Unmounted".to_string(),
+                        });
                         self.refresh();
                     }
-                    Err(err) => self.message = Some(err),
+                    Err(err) => {
+                        self.message = Some(err);
+                        self.refresh();
+                    }
                 }
                 self.pending_open = false;
             }
@@ -1912,9 +2539,12 @@ impl eframe::App for DrivesApp {
                     ui.label(RichText::new(msg).size(11.5).color(theme::TEXT_DIM));
                 }
                 ui.separator();
+                let list_h = (ui.available_height() - 4.0).max(140.0);
                 egui::ScrollArea::vertical()
-                    .max_height(248.0)
+                    .id_salt("drives-scroll")
+                    .max_height(list_h)
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                     .show(ui, |ui| {
                         if self.drives.is_empty() {
                             ui.add_space(10.0);
@@ -1960,7 +2590,12 @@ impl eframe::App for DrivesApp {
                                     ui.label(
                                         RichText::new(format!(
                                             "/dev/{}  ·  {}",
-                                            d.kname, d.fstype
+                                            d.kname.trim_start_matches("/dev/"),
+                                            if d.fstype.is_empty() {
+                                                "unknown filesystem"
+                                            } else {
+                                                d.fstype.as_str()
+                                            }
                                         ))
                                         .size(11.0)
                                         .color(theme::TEXT_DIM),
@@ -1990,14 +2625,22 @@ impl eframe::App for DrivesApp {
                                             {
                                                 unmount = Some(d.kname.clone());
                                             }
-                                        } else if ui
-                                            .add_enabled(
-                                                !busy,
-                                                egui::Button::new("Mount & Open"),
-                                            )
-                                            .clicked()
-                                        {
-                                            mount = Some((d.kname.clone(), true));
+                                        } else {
+                                            if ui
+                                                .add_enabled(!busy, egui::Button::new("Mount"))
+                                                .clicked()
+                                            {
+                                                mount = Some((d.kname.clone(), false));
+                                            }
+                                            if ui
+                                                .add_enabled(
+                                                    !busy,
+                                                    egui::Button::new("Mount & Open"),
+                                                )
+                                                .clicked()
+                                            {
+                                                mount = Some((d.kname.clone(), true));
+                                            }
                                         }
                                     });
                                 });
@@ -2055,6 +2698,12 @@ fn main() -> eframe::Result<()> {
             Some("start"),
             StartApp::new,
         ),
+        // Windows / Super key tap and W-space: open the Start menu, or close
+        // it when it is already open.
+        "--toggle-start" => {
+            apps::toggle_popup("start", &["--start"]);
+            Ok(())
+        }
         "--quick" => run_window(
             "Quick settings",
             "infinity-quick",
@@ -2072,12 +2721,24 @@ fn main() -> eframe::Result<()> {
         "--windowmenu" => {
             let app_id = args.get(1).cloned().unwrap_or_default();
             let title = args.get(2).cloned().unwrap_or_default();
+            let pin_key = args.get(3).cloned().unwrap_or_default();
+            let app_name = args.get(4).cloned().unwrap_or_default();
             run_window(
                 "Window",
                 "infinity-windowmenu",
-                [224.0, 164.0],
+                [232.0, 236.0],
                 Some("windowmenu"),
-                move |cc| WindowMenuApp::new(cc, app_id, title),
+                move |cc| WindowMenuApp::new(cc, app_id, title, pin_key, app_name),
+            )
+        }
+        "--windowpick" => {
+            let key = args.get(1).cloned().unwrap_or_default();
+            run_window(
+                "Windows",
+                "infinity-windowpick",
+                [360.0, 340.0],
+                Some("windowpick"),
+                move |cc| WindowPickApp::new(cc, key),
             )
         }
         "--toast" => {
@@ -2099,7 +2760,7 @@ fn main() -> eframe::Result<()> {
         "--drives" => run_window(
             "This PC",
             "infinity-drives",
-            [440.0, 380.0],
+            [440.0, 460.0],
             Some("drives"),
             DrivesApp::new,
         ),
