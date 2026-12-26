@@ -115,6 +115,15 @@ Rules:
 
 ## Work log
 
+### 2026-12-26 — Task Manager popup + Ctrl+Shift+Esc hardening
+- **Agent:** OSBuilder
+- **Commit:** `pending`
+- **Changed:** Ctrl+Shift+Esc (and Super+M) keybinds in rc.xml now Execute the absolute `/usr/bin/infinity-task-manager` instead of relying on session PATH. Verified end to end in source: template rc.xml is regenerated into ~/.config/labwc/rc.xml by infinity-session.sh (placeholder sed preserves keybinds), fetch-upstream-apps.sh stages usr/bin/infinity-task-manager, build-live-iso.sh copies it to ROOTFS/usr/bin (0755), session PATH includes /usr/bin. The startup popup was in the Task Manager repo (inherited Mission Center first-run dialog auto-shown when first-time-running; always true on live ISO) — auto-show removed there, menu action kept.
+- **Files:** rust-os/desktop/labwc/rc.xml, WORKING.md
+- **Checked:** rc.xml XML parse; cargo check (see report).
+- **Not checked:** shortcut on real hardware/display; cage fallback has no labwc keybinds.
+- **Next:** CI ISO build compiles Task Manager from source; Baig hardware test.
+
 ### 2026-12-26 — Phase 6: NM supervisor, apt-safe drop-ins, stale docs cleanup
 - **Agent:** OSBuilder (Master Fix Plan continuation)
 - **Commit:** `pending`
