@@ -296,11 +296,36 @@ fetch_zorin_themes() {
   fi
 }
 
-fetch_infinity_task_manager
-fetch_infinity_file_manager
-fetch_brave
-fetch_infinity_notepad
-fetch_zorin_themes
+# Run each fetch with its output captured to a per-app log (still streamed to
+# the console) so a failure can be reported precisely. CI action logs need
+# auth to read, so on failure the missing apps and the tail of each failing
+# app's log are also emitted as GitHub workflow ::error:: annotations, which
+# are readable through the public check-runs annotations API.
+LOG_DIR="${APPS_DIR}/fetch-logs"
+mkdir -p "${LOG_DIR}"
+
+run_fetch() {
+  local name="$1" fn="$2"
+  set +e
+  "${fn}" 2>&1 | tee "${LOG_DIR}/${name}.log"
+  local status="${PIPESTATUS[0]}"
+  set -e
+  if [ "${status}" -ne 0 ]; then
+    log "ERROR: ${name} fetch exited with status ${status}"
+    printf '::error::fetch-upstream-apps: %s fetch exited with status %s\n' "${name}" "${status}"
+    tail -n 40 "${LOG_DIR}/${name}.log" | \
+      sed -e 's/%/%25/g' -e 's/\r/%0D/g' | \
+      awk -v app="${name}" 'BEGIN { printf "::error::%s fetch log tail: ", app }
+                           { printf "%s%%0A", $0 } END { printf "\n" }'
+    return "${status}"
+  fi
+}
+
+run_fetch infinity-task-manager fetch_infinity_task_manager
+run_fetch infinity-file-manager fetch_infinity_file_manager
+run_fetch brave fetch_brave
+run_fetch infinity-notepad fetch_infinity_notepad
+run_fetch zorin-themes fetch_zorin_themes
 
 missing=()
 [ -x "${APPS_DIR}/infinity-task-manager/usr/bin/infinity-task-manager" ] || \
@@ -310,6 +335,16 @@ missing=()
 [ -x "${APPS_DIR}/brave/opt/brave.com/brave/brave" ] || missing+=(brave)
 if [ "${#missing[@]}" -gt 0 ]; then
   log "ERROR: required upstream apps are missing: ${missing[*]}"
+  printf '::error::fetch-upstream-apps: required upstream apps are missing: %s\n' "${missing[*]}"
+  for app in "${missing[@]}"; do
+    if [ -f "${LOG_DIR}/${app}.log" ]; then
+      # Workflow-command escaping: % -> %25, CR -> %0D, LF -> %0A.
+      tail -n 40 "${LOG_DIR}/${app}.log" | \
+        sed -e 's/%/%25/g' -e 's/\r/%0D/g' | \
+        awk -v app="${app}" 'BEGIN { printf "::error::%s fetch log tail: ", app }
+                             { printf "%s%%0A", $0 } END { printf "\n" }'
+    fi
+  done
   exit 1
 fi
 log "done"

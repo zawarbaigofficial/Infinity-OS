@@ -115,6 +115,15 @@ Rules:
 
 ## Work log
 
+### 2026-12-26 — CI run 56 fetch failure: per-app logs + error annotations
+- **Agent:** OSBuilder (CI watch)
+- **Commit:** `pending`
+- **Changed:** CI run 56 (a78a3d7) failed in "Fetch upstream apps" after 7m09s; action logs need auth and no ci-build-log.txt was committed for a fetch-step failure, so the failing app could not be identified from outside. Local release builds of Infinity File Manager (0d27429) and InfinityNotepad (9774a71) both pass; Task Manager compile remains unverified (its Release workflow skips the build when the tag exists). fetch-upstream-apps.sh now captures a per-app log under build/apps/fetch-logs/ and, on any fetch failure or missing required app, emits GitHub ::error:: annotations naming the app and the tail of its log (readable via the public annotations API).
+- **Files:** rust-os/scripts/fetch-upstream-apps.sh, WORKING.md
+- **Checked:** bash -n fetch script; local cargo build --release for File Manager and Notepad.
+- **Not checked:** which upstream app failed in run 56; Task Manager compile; ISO boot.
+- **Next:** watch the next CI run; if fetch fails again, read annotations to identify the app and fix it.
+
 ### 2026-12-26 — Task Manager popup + Ctrl+Shift+Esc hardening
 - **Agent:** OSBuilder
 - **Commit:** `pending`
