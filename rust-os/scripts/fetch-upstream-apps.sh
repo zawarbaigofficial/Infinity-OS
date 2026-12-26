@@ -12,9 +12,9 @@
 #  * Infinity File Manager — GTK3 + cairo + Rust file manager:
 #    https://github.com/zawarbaigofficial/Infinity-File-Manager
 #    Built with cargo in its `rs/` crate.
-#  * Infinity Notepad — the Helix editor fork (Rust):
+#  * Infinity Notepad — Rust/iced GUI editor:
 #    https://github.com/zawarbaigofficial/InfinityNotepad
-#    Built with cargo (helix-term -> `hx`, shipped as `infinity-notepad`).
+#    Built with cargo (binary `InfinityNotepad`, shipped as `infinity-notepad`).
 #  * Brave Browser — extracted from the official Debian package. Brave is the
 #    default web browser in the live image.
 #  * Zorin OS themes and icon packs from github.com/ZorinOS for the GTK look.
@@ -120,7 +120,8 @@ fetch_infinity_task_manager() {
 
 fetch_infinity_file_manager() {
   local dest="${APPS_DIR}/infinity-file-manager"
-  if [ -x "${dest}/infinity-file-manager" ] && [ -f "${dest}/version" ]; then
+  if [ -x "${dest}/infinity-file-manager" ] && [ -f "${dest}/version" ] && \
+     [ -f "${APPS_DIR}/src/infinity-file-manager/install.sh" ]; then
     log "Infinity File Manager already built ($(cat "${dest}/version"))"
     return 0
   fi
@@ -143,6 +144,15 @@ fetch_infinity_file_manager() {
   fi
   cp "${bin}" "${dest}/infinity-file-manager"
   chmod 0755 "${dest}/infinity-file-manager"
+  # install.sh --system (run by the ISO build with DESTDIR=<rootfs>) expects
+  # the release binary inside the full checkout and decodes the icon font
+  # from rs/assets/fonts/ with coreutils base64.
+  mkdir -p "${src}/rs/target/release"
+  cp "${bin}" "${src}/rs/target/release/infinity-file-manager"
+  chmod 0755 "${src}/rs/target/release/infinity-file-manager"
+  if [ -f "${src}/rs/assets/fonts/InfinityFileIcons.ttf.b64" ]; then
+    cp "${src}/rs/assets/fonts/InfinityFileIcons.ttf.b64" "${dest}/InfinityFileIcons.ttf.b64"
+  fi
   if [ -f "${src}/infinity-file-manager.svg" ]; then
     cp "${src}/infinity-file-manager.svg" "${dest}/infinity-file-manager.svg"
   fi
@@ -223,12 +233,12 @@ fetch_brave() {
   fi
 }
 
-# Infinity Notepad — the Helix editor fork, built from source (Rust).
-# The binary is shipped as `infinity-notepad` together with its runtime files
-# (syntax definitions, themes, language config).
+# Infinity Notepad — Rust/iced GUI editor, built from source. The binary
+# `InfinityNotepad` is shipped as `infinity-notepad`; there is no runtime/
+# directory and no Helix environment.
 fetch_infinity_notepad() {
   local dest="${APPS_DIR}/infinity-notepad"
-  if [ -x "${dest}/infinity-notepad" ] && [ -f "${dest}/version" ] && [ -d "${dest}/runtime" ]; then
+  if [ -x "${dest}/infinity-notepad" ] && [ -f "${dest}/version" ] && [ ! -d "${dest}/runtime" ]; then
     log "Infinity Notepad already built ($(cat "${dest}/version"))"
     return 0
   fi
@@ -237,14 +247,14 @@ fetch_infinity_notepad() {
   clone_source "https://github.com/zawarbaigofficial/InfinityNotepad.git" "${src}"
 
   local target="${APPS_DIR}/infinity-notepad-target"
-  log "building Infinity Notepad (Helix, Rust)"
+  log "building Infinity Notepad (Rust/iced)"
   if ! CARGO_TARGET_DIR="${target}" cargo build --release --manifest-path "${src}/Cargo.toml"; then
     log "Infinity Notepad build failed; skipping"
     return 0
   fi
 
   local bin=""
-  for candidate in "${target}/release/hx" "${target}/release/infinity-notepad"; do
+  for candidate in "${target}/release/InfinityNotepad" "${target}/release/infinity-notepad" "${target}/release/hx"; do
     if [ -x "${candidate}" ]; then
       bin="${candidate}"
       break
@@ -254,16 +264,12 @@ fetch_infinity_notepad() {
     log "built Infinity Notepad binary not found; skipping"
     return 0
   fi
-  if [ ! -d "${src}/runtime" ]; then
-    log "Infinity Notepad runtime directory missing; skipping"
-    return 0
-  fi
-
+  # runtime/ is optional (older Helix-based builds only).
   rm -rf "${dest}"
   mkdir -p "${dest}"
   cp "${bin}" "${dest}/infinity-notepad"
   chmod 0755 "${dest}/infinity-notepad"
-  cp -a "${src}/runtime" "${dest}/runtime"
+  [ -d "${src}/runtime" ] && cp -a "${src}/runtime" "${dest}/runtime" || true
   printf '%s\n' "source-$(short_rev "${src}")" > "${dest}/version"
   log "Infinity Notepad ready in ${dest}"
 }

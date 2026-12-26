@@ -150,7 +150,11 @@
       <skipTaskbar>yes</skipTaskbar>
       <skipWindowSwitcher>yes</skipWindowSwitcher>
       <ignoreFocusRequest>yes</ignoreFocusRequest>
+      <fixedPosition>yes</fixedPosition>
+      <action name="MoveTo" x="0" y="0" />
+      <action name="ResizeTo" width="@SCREEN_W@" height="@SCREEN_H@" />
       <action name="ToggleAlwaysOnBottom" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- Taskbar: pinned to the bottom strip reserved by <margin>, always on
@@ -164,6 +168,7 @@
       <action name="MoveTo" x="0" y="@Y_TASKBAR@" />
       <action name="ResizeTo" width="@SCREEN_W@" height="@TASKBAR_H@" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- Start menu: centred above the taskbar. -->
@@ -175,6 +180,7 @@
       <action name="MoveTo" x="@X_START@" y="@Y_START@" />
       <action name="ResizeTo" width="@START_W@" height="@START_H@" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- Quick settings panel: right side above the taskbar. -->
@@ -186,6 +192,7 @@
       <action name="MoveTo" x="@X_QUICK@" y="@Y_QUICK@" />
       <action name="ResizeTo" width="@QUICK_W@" height="@QUICK_H@" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- Network & Wi-Fi panel: right side above the taskbar. -->
@@ -197,6 +204,7 @@
       <action name="MoveTo" x="@X_NETWORK@" y="@Y_NETWORK@" />
       <action name="ResizeTo" width="@NETWORK_W@" height="@NETWORK_H@" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- Taskbar app / window context menu: bottom left above the taskbar. -->
@@ -208,6 +216,7 @@
       <action name="MoveTo" x="12" y="@Y_WINDOWMENU@" />
       <action name="ResizeTo" width="232" height="236" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- Grouped-icon window picker: bottom left above the taskbar. -->
@@ -219,6 +228,7 @@
       <action name="MoveTo" x="12" y="@Y_WINDOWPICK@" />
       <action name="ResizeTo" width="360" height="340" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- Notification toast: bottom right above the taskbar, no focus steal. -->
@@ -231,6 +241,7 @@
       <action name="MoveTo" x="@X_TOAST@" y="@Y_TOAST@" />
       <action name="ResizeTo" width="360" height="54" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- PolicyKit authentication dialog: centred above apps, always on top. -->
@@ -242,6 +253,7 @@
       <action name="MoveTo" x="@X_POLKIT@" y="@Y_POLKIT@" />
       <action name="ResizeTo" width="@POLKIT_W@" height="@POLKIT_H@" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
 
     <!-- "This PC" disk list: centred above the taskbar. -->
@@ -253,6 +265,7 @@
       <action name="MoveTo" x="@X_DRIVES@" y="@Y_DRIVES@" />
       <action name="ResizeTo" width="440" height="460" />
       <action name="ToggleAlwaysOnTop" />
+      <action name="ToggleOmnipresent" />
     </windowRule>
   </windowRules>
 </labwc_config>

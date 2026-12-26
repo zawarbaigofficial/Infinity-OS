@@ -200,15 +200,29 @@ install_rootfs_packages() {
   # Snap is not part of Infinity OS: only Ubuntu APT packages and Flatpak
   # (Flathub) are supported. Audio (PipeWire) and Bluetooth (bluez) are
   # installed so sound and Bluetooth work like on Ubuntu.
+  # Core packages: the desktop, disks and GTK theme sync break without
+  # these, so a failure must fail the build instead of shipping broken.
+  for pkg in libgl1-mesa-dri libegl1 libgles2 libgbm1 \
+    mesa-vulkan-drivers mesa-va-drivers \
+    labwc cage seatd udisks2 ntfs-3g exfatprogs \
+    libglib2.0-bin gsettings-desktop-schemas dconf-service \
+    libgtk-4-1 libadwaita-1-0 polkitd; do
+    chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
+      apt-get install -y --no-install-recommends "${pkg}" >/dev/null 2>&1 ||
+      die "core package ${pkg} failed to install in ${DISTRO_SUITE}"
+  done
+  # Verify the schema GTK/libadwaita dark-mode sync depends on is present.
+  chroot "${ROOTFS}" gsettings list-schemas 2>/dev/null |
+    grep -qx 'org.gnome.desktop.interface' ||
+    die "org.gnome.desktop.interface schema missing in rootfs"
   for pkg in gnome-software packagekit flatpak gnome-software-plugin-flatpak \
-    libgl1-mesa-dri libegl1 libgles2 libgbm1 \
-    libgtk-4-1 libadwaita-1-0 libgtk-3-0t64 libcairo2 libpangocairo-1.0-0 \
+    libgtk-3-0t64 libcairo2 libpangocairo-1.0-0 \
     libudev1 libdrm2 \
-    mesa-vulkan-drivers mesa-va-drivers intel-media-va-driver \
-    polkitd locales gdisk parted dosfstools \
+    intel-media-va-driver libvte-2.91-0 \
+    locales gdisk parted dosfstools \
     fdisk efibootmgr initramfs-tools grub-common grub2-common \
     grub-efi-amd64-bin grub-pc-bin \
-    labwc cage seatd udisks2 ntfs-3g exfatprogs wlopm \
+    wlopm \
     pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils bluez; do
     if ! chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive \
         apt-get install -y --no-install-recommends "${pkg}" >/dev/null 2>&1; then
@@ -261,8 +275,11 @@ install_binary() {
 copy_dir() {
   local src="$1" dest="$2"
   [ -d "${src}" ] || return 0
-  mkdir -p "$(dirname "${ROOTFS}${dest}")"
-  cp -a "${src}" "${ROOTFS}${dest}" 2>/dev/null || true
+  mkdir -p "${ROOTFS}${dest}"
+  # No-clobber: rootfs package files always win over host copies, so apt
+  # upgrades are not silently reverted by stale host trees; host files only
+  # fill gaps the packages did not provide.
+  cp -an "${src}/." "${ROOTFS}${dest}/" 2>/dev/null || true
 }
 
 install_runtime() {
@@ -796,8 +813,10 @@ gtk-application-prefer-dark-theme=1
 gtk-font-name=DejaVu Sans 10
 '
   for ver in 3.0 4.0; do
-    mkdir -p "${ROOTFS}/etc/gtk-${ver}" "${home}/.config/gtk-${ver}"
-    printf '%s' "${gtk_ini}" > "${ROOTFS}/etc/gtk-${ver}/settings.ini"
+    # /etc/xdg drop-in location, not the package-owned /etc/gtk-* files,
+    # so apt upgrades cannot clobber/conflict with Infinity defaults.
+    mkdir -p "${ROOTFS}/etc/xdg/gtk-${ver}" "${home}/.config/gtk-${ver}"
+    printf '%s' "${gtk_ini}" > "${ROOTFS}/etc/xdg/gtk-${ver}/settings.ini"
     printf '%s' "${gtk_ini}" > "${home}/.config/gtk-${ver}/settings.ini"
   done
 
@@ -835,7 +854,7 @@ POLKITEOF
   chmod 0700 "${ROOTFS}/etc/NetworkManager/system-connections"
   # rc-manager=file makes NetworkManager write /etc/resolv.conf itself after
   # every connect, so DNS works without systemd-resolved or resolvconf.
-  cat > "${ROOTFS}/etc/NetworkManager/NetworkManager.conf" <<'NMEOF'
+  cat > "${ROOTFS}/etc/NetworkManager/conf.d/90-infinity.conf" <<'NMEOF'
 [main]
 plugins=keyfile
 auth-polkit=false
@@ -850,9 +869,8 @@ wifi.backend=wpa_supplicant
 [keyfile]
 unmanaged-devices=none
 NMEOF
-  # No netplan or systemd-networkd on the live image; keep NM in charge.
-  mkdir -p "${ROOTFS}/etc/NetworkManager/conf.d"
-  printf '[keyfile]\nunmanaged-devices=none\n' > "${ROOTFS}/etc/NetworkManager/conf.d/90-infinity.conf"
+  # (All Infinity NM settings live in the conf.d drop-in above; the
+  # package-owned NetworkManager.conf is never overwritten.)
 
   # Default browser (Brave) and default file manager (Infinity File Manager).
   mkdir -p "${home}/.config" "${ROOTFS}/etc/xdg"
@@ -1054,8 +1072,8 @@ install_apps() {
   # Disk installer (TUI, started from the desktop icon inside Infinity Terminal).
   install -Dm0755 "${RUST_DIR}/desktop/infinity-install.sh" "${ROOTFS}/usr/bin/infinity-install"
 
-  # Infinity Notepad — Helix-based text editor built from source (Rust). It is
-  # a terminal UI, so the launcher opens it inside an Infinity Terminal window.
+  # Infinity Notepad — Rust/iced GUI text editor built from source; the
+  # launcher execs it directly (no terminal, no Helix runtime).
   local np="${APPS_DIR}/infinity-notepad"
   if [ -x "${np}/infinity-notepad" ]; then
     log "including Infinity Notepad ($(cat "${np}/version" 2>/dev/null || echo unknown))"
@@ -1064,29 +1082,11 @@ install_apps() {
     install_binary "${np}/infinity-notepad" "/opt/infinity-notepad/infinity-notepad"
     if [ -d "${np}/runtime" ]; then
       cp -a "${np}/runtime" "${ROOTFS}/opt/infinity-notepad/runtime"
-    else
-      warn "Infinity Notepad runtime files are missing"
     fi
     printf '%s\n' "$(cat "${np}/version" 2>/dev/null || echo '')" > "${ROOTFS}/opt/infinity-notepad/version"
     cat > "${ROOTFS}/usr/bin/infinity-notepad" <<'EOF'
 #!/bin/sh
-# Infinity Notepad is the Helix editor (terminal UI). Open it inside an
-# Infinity Terminal window and pass the requested files to the editor.
-export HELIX_RUNTIME=/opt/infinity-notepad/runtime
-dir="${XDG_RUNTIME_DIR:-/tmp}"
-launcher="$(mktemp "${dir}/infinity-notepad.XXXXXX.sh" 2>/dev/null)" || launcher="${dir}/infinity-notepad.$$.sh"
-{
-  printf '#!/bin/sh\n'
-  printf 'export HELIX_RUNTIME=/opt/infinity-notepad/runtime\n'
-  printf 'exec /opt/infinity-notepad/infinity-notepad'
-  for arg in "$@"; do
-    esc="$(printf '%s' "$arg" | sed "s/'/'\\\\''/g")"
-    printf " '%s'" "$esc"
-  done
-  printf '\n'
-} > "${launcher}"
-chmod 0700 "${launcher}" 2>/dev/null || true
-INFINITY_TERMINAL_SHELL="${launcher}" exec infinity-terminal
+exec /opt/infinity-notepad/infinity-notepad "$@"
 EOF
     chmod 0755 "${ROOTFS}/usr/bin/infinity-notepad"
     chown -R 1000:1000 "${ROOTFS}/opt/infinity-notepad" 2>/dev/null || true
@@ -1109,7 +1109,7 @@ StartupNotify=true
 EOF
     update-desktop-database "${ROOTFS}/usr/share/applications" >/dev/null 2>&1 || true
   else
-    warn "Infinity Notepad not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
+    die "Infinity Notepad not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
   fi
 
   # Infinity File Manager (upstream Rust + GTK3 app, built by fetch script).
@@ -1137,8 +1137,31 @@ EOF
       install -Dm0644 "${fm}/icon.png" \
         "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/infinity-file-manager.png"
     fi
+    # System install from the full checkout: installs the icon font to
+    # /usr/share/fonts/truetype/infinity-file-manager/ (needs coreutils
+    # base64 at build time; exec bit may be lost, so run via bash).
+    local fm_src="${APPS_DIR}/src/infinity-file-manager"
+    if [ -f "${fm_src}/install.sh" ] && [ -x "${fm_src}/rs/target/release/infinity-file-manager" ]; then
+      command -v base64 >/dev/null 2>&1 || die "coreutils base64 is required to install the File Manager icon font"
+      DESTDIR="${ROOTFS}" bash "${fm_src}/install.sh" --system ||
+        die "Infinity File Manager install.sh --system failed"
+      # Restore the Infinity wrapper/desktop entry names the shell expects.
+      cat > "${ROOTFS}/usr/bin/infinity-file-manager" <<'EOF'
+#!/bin/sh
+exec /usr/lib/infinity/infinity-file-manager "$@"
+EOF
+      chmod 0755 "${ROOTFS}/usr/bin/infinity-file-manager"
+    elif [ -f "${fm}/InfinityFileIcons.ttf.b64" ] && command -v base64 >/dev/null 2>&1; then
+      mkdir -p "${ROOTFS}/usr/share/fonts/truetype/infinity-file-manager"
+      base64 -d "${fm}/InfinityFileIcons.ttf.b64" > \
+        "${ROOTFS}/usr/share/fonts/truetype/infinity-file-manager/InfinityFileIcons.ttf" ||
+        die "decoding InfinityFileIcons.ttf failed"
+      chmod 0644 "${ROOTFS}/usr/share/fonts/truetype/infinity-file-manager/InfinityFileIcons.ttf"
+    else
+      die "Infinity File Manager checkout/font missing; cannot install icon font"
+    fi
   else
-    warn "Infinity File Manager not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
+    die "Infinity File Manager not found in ${APPS_DIR} (run rust-os/scripts/fetch-upstream-apps.sh)"
   fi
 
   # Brave Browser (official Debian package extracted by the fetch script).

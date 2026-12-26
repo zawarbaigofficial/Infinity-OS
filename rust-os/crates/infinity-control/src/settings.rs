@@ -586,14 +586,21 @@ impl SettingsApp {
     }
 
     fn write_labwc_env(&self, cursor_theme: &str) {
+        // Preserve unrelated variables already in the file; only replace the
+        // keys Infinity manages (incl. GTK_THEME coupled to the GTK theme).
         let env_path = format!("{}/.config/labwc/environment", home_dir().display());
-        let _ = write_file(
-            &env_path,
-            &format!(
-                "XKB_DEFAULT_LAYOUT={}\nXCURSOR_SIZE={}\nXCURSOR_THEME={}\n",
-                self.layout, self.cursor_size, cursor_theme
-            ),
-        );
+        let managed = ["XKB_DEFAULT_LAYOUT", "XCURSOR_SIZE", "XCURSOR_THEME", "GTK_THEME"];
+        let mut lines: Vec<String> = fs::read_to_string(&env_path)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| !managed.iter().any(|k| l.starts_with(&format!("{k}="))))
+            .map(|l| l.to_string())
+            .collect();
+        lines.push(format!("XKB_DEFAULT_LAYOUT={}", self.layout));
+        lines.push(format!("XCURSOR_SIZE={}", self.cursor_size));
+        lines.push(format!("XCURSOR_THEME={cursor_theme}"));
+        lines.push(format!("GTK_THEME={}", self.gtk_theme));
+        let _ = write_file(&env_path, &format!("{}\n", lines.join("\n")));
     }
 
     /// Replace the <libinput> block in the generated labwc rc.xml (root
@@ -693,34 +700,43 @@ impl SettingsApp {
         // Run gsettings with argv, never through a shell: theme names come
         // from settings.conf, so interpolating them into `sh -c` would let a
         // crafted config file execute commands when Apply is clicked.
+        let mut gsettings_failures: Vec<String> = Vec::new();
         for (key, value) in [
             ("gtk-theme", gtk_theme.as_str()),
             ("icon-theme", icon_theme.as_str()),
             ("cursor-theme", cursor_theme.as_str()),
             ("color-scheme", scheme),
+            ("cursor-size", size.as_str()),
         ] {
-            let _ = Command::new("gsettings")
+            match Command::new("gsettings")
                 .args(["set", "org.gnome.desktop.interface", key, value])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+                .output()
+            {
+                Ok(out) if out.status.success() => {}
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    eprintln!("infinity-settings: gsettings set {key} failed: {err}");
+                    gsettings_failures.push(key.to_string());
+                }
+                Err(e) => {
+                    eprintln!("infinity-settings: cannot run gsettings for {key}: {e}");
+                    gsettings_failures.push(key.to_string());
+                }
+            }
         }
-        let _ = Command::new("gsettings")
-            .args([
-                "set",
-                "org.gnome.desktop.interface",
-                "cursor-size",
-                &size,
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
         let _ = Command::new("labwc").arg("--reconfigure").status();
         self.save_config();
-        self.status = format!(
-            "Theme '{}', icons '{}', cursor '{}' and {} mode applied to the desktop and apps",
-            self.gtk_theme, self.icon_theme, self.cursor_theme, self.theme_mode
-        );
+        self.status = if gsettings_failures.is_empty() {
+            format!(
+                "Theme '{}', icons '{}', cursor '{}' and {} mode applied to the desktop and apps",
+                self.gtk_theme, self.icon_theme, self.cursor_theme, self.theme_mode
+            )
+        } else {
+            format!(
+                "Theme applied locally, but gsettings failed for {} (GTK apps may not follow); see log",
+                gsettings_failures.join(", ")
+            )
+        };
     }
 
     fn apply_timezone(&mut self) {
@@ -1378,6 +1394,21 @@ impl SettingsApp {
                         }
                     });
             });
+            if self.theme_mode != prev_mode {
+                // Couple color-scheme with the GTK theme variant so GTK3 and
+                // libadwaita apps do not end up in opposite modes.
+                let light = self.theme_mode == "light";
+                let swapped = if light {
+                    self.gtk_theme.strip_suffix("-Dark").map(|b| format!("{b}-Light"))
+                } else {
+                    self.gtk_theme.strip_suffix("-Light").map(|b| format!("{b}-Dark"))
+                };
+                if let Some(candidate) = swapped {
+                    if GTK_THEMES.iter().any(|(id, _)| *id == candidate) {
+                        self.gtk_theme = candidate;
+                    }
+                }
+            }
             if self.theme_mode != prev_mode || self.taskbar_align != prev_align {
                 self.apply_theme_system();
             }
@@ -1463,7 +1494,7 @@ impl SettingsApp {
             );
         });
         card(ui, "Desktop icons and taskbar", |ui| {
-            ui.label("The desktop uses a Windows 11 layout: centered or left taskbar, rounded windows, Start menu, quick settings, window buttons and desktop context menu.");
+            ui.label("The desktop uses a Windows 11 layout: centered or left taskbar, rounded windows, Start menu, quick settings, window buttons and desktop context menu. Right-click empty taskbar space for Light/Dark theme, alignment and pin/unpin options; Mode and Taskbar above do the same from Settings.");
             ui.label("Drag desktop icons to reorder them. Right-click the desktop for New folder, New document, Open terminal, Select all, Change wallpaper and Take screenshot.");
         });
     }
@@ -2196,7 +2227,7 @@ impl eframe::App for SettingsApp {
         if let Some(scale) = self.pending_scale.take() {
             ctx.set_zoom_factor(scale.clamp(0.75, 2.0));
         }
-        ctx.request_repaint_after(Duration::from_millis(250));
+        ctx.request_repaint_after(Duration::from_millis(750));
 
         egui::SidePanel::left("settings-sidebar")
             .exact_width(if self.sidebar_compact { 68.0 } else { 236.0 })

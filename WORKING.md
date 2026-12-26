@@ -115,6 +115,51 @@ Rules:
 
 ## Work log
 
+### 2026-12-26 — Phase 6: NM supervisor, apt-safe drop-ins, stale docs cleanup
+- **Agent:** OSBuilder (Master Fix Plan continuation)
+- **Commit:** `pending`
+- **Changed:** Login gate verified in source (live Enter bypass only for live user, installed PAM fail-closed incl. cage gate), no gap fix needed. NetworkManager supervised with backoff + rfkill unblock on restart (wifi radio on/rescan already present). Apt safety: NM settings moved to conf.d/90-infinity.conf drop-in (package NetworkManager.conf untouched; installer strips auth-polkit from drop-in), GTK defaults to /etc/xdg/gtk-*/settings.ini, copy_dir is no-clobber so rootfs packages win over host trees. Stale docs fixed (README login + Notepad, DESKTOP-CUSTOMIZATION Notepad section, AGENTS fetch table); removed ci-build-log.txt (authorised). No repo AI-MEMORY.md present.
+- **Files:** infinity-session.sh, infinity-install.sh, build-live-iso.sh, README.md, AGENTS.md, docs/DESKTOP-CUSTOMIZATION.md, ci-build-log.txt (deleted), WORKING.md
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml` passed; `sh -n rust-os/desktop/infinity-session.sh`, `bash -n build-live-iso.sh rust-os/scripts/fetch-upstream-apps.sh`, rc.xml XML parse passed.
+- **Not checked:** runtime/hardware (live ISO boot, real USB/NTFS/exFAT, Wi-Fi, GPU, login gate) — no ISO build in VM.
+- **Next:** push to main (approval), watch CI, hardware verification.
+
+### 2026-12-26 — Phase 5: terminal inset, upstream Notepad/File Manager install fixes
+- **Agent:** OSBuilder (Master Fix Plan continuation)
+- **Commit:** `pending`
+- **Changed:** Terminal text insets/wraps before Settings popover (PTY resize, red/green prompt untouched); Settings repaint 250ms->750ms (no unthrottled loops found). Core Mesa/VA-API packages fail-hard (Phase 3 split; intel-media-va-driver stays warn-only), firmware not stripped, softgpu/renderD verified. Cross-repo: fetch_infinity_notepad now builds Rust/iced InfinityNotepad (runtime optional, no Helix env, GUI launcher execs directly, default text handler kept); File Manager built from full checkout, binary placed for install.sh, ISO runs DESTDIR=<rootfs> bash install.sh --system (base64 required) installing InfinityFileIcons.ttf, staged-font fallback, missing FM/Notepad now die instead of warn.
+- **Files:** terminal.rs, settings.rs, fetch-upstream-apps.sh, build-live-iso.sh, WORKING.md
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml` passed; `sh -n rust-os/desktop/infinity-session.sh`, `bash -n build-live-iso.sh rust-os/scripts/fetch-upstream-apps.sh`, rc.xml XML parse passed.
+- **Not checked:** runtime/hardware (live ISO boot, real USB/NTFS/exFAT, Wi-Fi, GPU, login gate) — no ISO build in VM.
+- **Next:** push to main (approval), watch CI, hardware verification.
+
+### 2026-12-26 — Phase 4: dynamic app scan gaps and pointer persistence
+- **Agent:** OSBuilder (Master Fix Plan continuation)
+- **Commit:** `pending`
+- **Changed:** App scan now honours XDG_DATA_DIRS/XDG_DATA_HOME, recurses subdirectories with spec desktop ids, respects OnlyShowIn/NotShowIn/TryExec, keeps DBusActivatable entries (gio launch), and no longer drops same-name distinct apps; Hidden/NoDisplay overrides still remove system entries. Session reapplies natural_scroll/tap_click from settings.conf into regenerated rc.xml so they persist across reboot (cursor env preservation done in Phase 3). Super_L/Super_R toggle, scrolling popups/settings, and rc.xml iconify/max/close + serverDecoration rules verified present, no change needed.
+- **Files:** apps.rs, infinity-session.sh, WORKING.md
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml` passed; `sh -n rust-os/desktop/infinity-session.sh`, `bash -n build-live-iso.sh rust-os/scripts/fetch-upstream-apps.sh`, rc.xml XML parse passed.
+- **Not checked:** runtime/hardware (live ISO boot, real USB/NTFS/exFAT, Wi-Fi, GPU, login gate) — no ISO build in VM.
+- **Next:** push to main (approval), watch CI, hardware verification.
+
+### 2026-12-26 — Phase 3: fix This PC mounts, wallpaper tiles and GTK dark sync
+- **Agent:** OSBuilder (Master Fix Plan continuation)
+- **Commit:** `pending`
+- **Changed:** This PC keeps udisks2 /run/media mounts visible, includes System drive with usage bars, UTF-8 labels, NTFS hibernation error; egui_extras file feature fixes wallpaper triangles; gsettings failures surfaced/logged, mode coupled to GTK theme variant + GTK_THEME in labwc environment (preserving other vars); core packages (udisks2/ntfs-3g/exfatprogs, Mesa, gsettings/schema/dconf, labwc) fail-hard with schema build check; udisksd supervised with missing-binary log. Power-card padding and desktop label pill verified present in code, no change needed.
+- **Files:** infinity-panel.rs, settings.rs, Cargo.toml x2, build-live-iso.sh, infinity-session.sh, WORKING.md
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml` passed; `sh -n rust-os/desktop/infinity-session.sh`, `bash -n build-live-iso.sh rust-os/scripts/fetch-upstream-apps.sh`, rc.xml XML parse passed.
+- **Not checked:** runtime/hardware (live ISO boot, real USB/NTFS/exFAT, Wi-Fi, GPU, login gate) — no ISO build in VM.
+- **Next:** push to main (approval), watch CI, hardware verification.
+
+### 2026-12-26 — Master Fix Plan Phase 1: taskbar persistence, light theme, right-click options
+- **Agent:** OSBuilder (Muse subagent, Baig-approved Master Fix Plan)
+- **Commit:** `pending`
+- **Changed:** Fixed `wlr-foreign-toplevel` state decoding (array of u32 enum values 0/1/2/3, not a bitmask; added `fullscreen`), stable window order, and real Unmaximize/Unminimize commands wired to every "Restore" menu item. Removed the 14px white-alpha overlay + bright hairline that made the taskbar look double-paned/lined; one solid fill + 1px border now. Taskbar and popups follow `theme_mode` (new light palette in `theme.rs`, `DesktopPrefs.theme_mode`, atomic `system::set_setting`); Settings Mode/Taskbar controls already existed and now actually recolour the shell. Right-click on empty taskbar opens a new `--taskbarmenu` popup (Light/Dark, Centered/Left, pin/unpin built-in apps, Taskbar settings) persisted in `settings.conf`/`pinned.conf`; alignment already applied live and icon slots now shrink instead of growing into the tray. Watchdog: exponential backoff (1s→30s cap, reset after 60s uptime), zombie rejection (argv[0] + `/proc/<pid>/stat` state), hung-panel detection via a 1s heartbeat file (stale >15s after 20s grace, cmdline-checked TERM/KILL), popup pid files no longer deleted on restart, labwc/panel matched by desktop UID. Desktop window is no longer fullscreen (sized by the rc.xml rule) and desktop/taskbar/popups are `ToggleOmnipresent` so workspace switches cannot lose the bar. Grouping/pinning verified present in code and kept.
+- **Files:** `rust-os/crates/infinity-desktop/src/windows.rs`, `src/system.rs`, `src/theme.rs`, `src/apps.rs`, `src/main.rs`, `src/bin/infinity-panel.rs`, `rust-os/desktop/infinity-session.sh`, `rust-os/desktop/labwc/rc.xml`, `rust-os/crates/infinity-control/src/settings.rs`, `WORKING.md`
+- **Checked:** `cargo check --workspace --manifest-path rust-os/Cargo.toml` passed; `sh -n rust-os/desktop/infinity-session.sh` passed; rc.xml parsed as XML. Fetched origin/main first (was `34bcc0b`, no divergence).
+- **Not checked:** No UI/hardware run: taskbar visibility with maximized apps, light theme look, right-click menu, watchdog restart behaviour and omnipresent stacking are code-verified only and need an ISO boot to confirm.
+- **Next:** Phase 3 (This PC `/run/media` filter, wallpaper `file` feature, GTK dark sync), then Phase 4.
+
 ### 2026-12-25 — Phase 6b: Login gate in the cage fallback and upstream apps built from source
 - **Agent:** Buffy (Freebuff)
 - **Commit:** `pending`

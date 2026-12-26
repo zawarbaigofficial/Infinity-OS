@@ -29,13 +29,16 @@ pub struct WindowInfo {
     pub activated: bool,
     pub minimized: bool,
     pub maximized: bool,
+    pub fullscreen: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum WindowCmd {
     Activate,
     Minimize,
+    Unminimize,
     Maximize,
+    Unmaximize,
     Close,
 }
 
@@ -78,11 +81,9 @@ struct State {
 impl State {
     fn publish(&self) {
         let mut out: Vec<WindowInfo> = self.windows.values().cloned().collect();
-        out.sort_by(|a, b| {
-            b.activated
-                .cmp(&a.activated)
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        });
+        // Stable order (by protocol id) so taskbar groups do not jump
+        // around when focus changes.
+        out.sort_by_key(|w| w.id);
         if let Ok(mut guard) = self.shared.lock() {
             *guard = out;
         }
@@ -96,6 +97,7 @@ impl State {
             activated: false,
             minimized: false,
             maximized: false,
+            fullscreen: false,
         })
     }
 }
@@ -133,7 +135,9 @@ fn run(
                         }
                     }
                     WindowCmd::Minimize => handle.set_minimized(),
+                    WindowCmd::Unminimize => handle.unset_minimized(),
                     WindowCmd::Maximize => handle.set_maximized(),
+                    WindowCmd::Unmaximize => handle.unset_maximized(),
                     WindowCmd::Close => handle.close(),
                 }
             }
@@ -242,16 +246,26 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
                 state.entry(id).app_id = app_id;
             }
             zwlr_foreign_toplevel_handle_v1::Event::State { state: raw } => {
-                // Bit flags from the protocol: 1 activated, 2 minimized,
-                // 4 maximized, 8 fullscreen, 16 activating.
-                let bits = raw.first().copied().unwrap_or(0);
-                let activated = bits & 1 != 0;
-                let minimized = bits & 2 != 0;
-                let maximized = bits & 4 != 0;
+                // The state event is an array of native-endian u32 enum
+                // values, NOT a bitmask: 0 maximized, 1 minimized,
+                // 2 activated, 3 fullscreen. A state is active only when
+                // its value is present in the array.
+                let (mut maximized, mut minimized, mut activated, mut fullscreen) =
+                    (false, false, false, false);
+                for chunk in raw.chunks_exact(4) {
+                    match u32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) {
+                        0 => maximized = true,
+                        1 => minimized = true,
+                        2 => activated = true,
+                        3 => fullscreen = true,
+                        _ => {}
+                    }
+                }
                 let entry = state.entry(id);
                 entry.activated = activated;
                 entry.minimized = minimized;
                 entry.maximized = maximized;
+                entry.fullscreen = fullscreen;
             }
             zwlr_foreign_toplevel_handle_v1::Event::Closed => {
                 state.windows.remove(&id);

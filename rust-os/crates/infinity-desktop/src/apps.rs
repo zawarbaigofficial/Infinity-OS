@@ -5,7 +5,7 @@
 //! (`infinity-panel`).
 #![allow(float_literal_f32_fallback)]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -244,7 +244,9 @@ pub fn popup_pid(mode: &str) -> Option<i32> {
         .map(|exe| exe.rsplit('/').next() == Some("infinity-panel"))
         .unwrap_or(false);
     let want = format!("--{mode}");
-    if is_panel && argv.iter().any(|arg| arg == &want) {
+    // The taskbar options menu shares the windowmenu window rule/pid file.
+    let alias = mode == "windowmenu" && argv.iter().any(|arg| arg == "--taskbarmenu");
+    if is_panel && (alias || argv.iter().any(|arg| arg == &want)) {
         Some(pid)
     } else {
         None
@@ -358,13 +360,40 @@ pub struct DesktopApp {
 /// after system directories, so a user override replaces the system entry.
 fn desktop_dirs() -> Vec<String> {
     let home = system::home_dir();
-    vec![
-        "/usr/share/applications".to_string(),
-        "/usr/local/share/applications".to_string(),
-        "/var/lib/flatpak/exports/share/applications".to_string(),
-        format!("{home}/.local/share/applications"),
-        format!("{home}/.local/share/flatpak/exports/share/applications"),
-    ]
+    let mut dirs: Vec<String> = Vec::new();
+    // XDG_DATA_DIRS (system, lowest priority first) then XDG_DATA_HOME.
+    let data_dirs = std::env::var("XDG_DATA_DIRS")
+        .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_string());
+    for base in data_dirs.split(':').filter(|d| d.starts_with('/')) {
+        dirs.push(format!("{base}/applications"));
+    }
+    for d in [
+        "/usr/share/applications",
+        "/usr/local/share/applications",
+        "/var/lib/flatpak/exports/share/applications",
+    ] {
+        if !dirs.iter().any(|x| x == d) { dirs.push(d.to_string()); }
+    }
+    let data_home = std::env::var("XDG_DATA_HOME")
+        .ok()
+        .filter(|d| d.starts_with('/'))
+        .unwrap_or_else(|| format!("{home}/.local/share"));
+    dirs.push(format!("{data_home}/applications"));
+    dirs.push(format!("{home}/.local/share/flatpak/exports/share/applications"));
+    dirs
+}
+
+fn collect_desktop_files(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+    if depth > 3 { return; }
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_desktop_files(&path, depth + 1, out);
+        } else if path.extension().map(|e| e == "desktop").unwrap_or(false) {
+            out.push(path);
+        }
+    }
 }
 
 /// Split an `Exec=` line into argv the way the desktop entry spec does:
@@ -453,6 +482,10 @@ fn parse_desktop_file(id: &str, text: &str) -> Option<DesktopApp> {
     let mut startup_wm_class = String::new();
     let mut type_app = false;
     let mut hidden = false;
+    let mut only_show_in: Vec<String> = Vec::new();
+    let mut not_show_in: Vec<String> = Vec::new();
+    let mut try_exec = String::new();
+    let mut dbus_activatable = false;
     for raw in text.lines() {
         let line = raw.trim();
         if line.starts_with('[') && line.ends_with(']') {
@@ -482,6 +515,10 @@ fn parse_desktop_file(id: &str, text: &str) -> Option<DesktopApp> {
             "Exec" => exec = value.to_string(),
             "Terminal" => terminal = value.eq_ignore_ascii_case("true"),
             "StartupWMClass" => startup_wm_class = value.to_string(),
+            "OnlyShowIn" => only_show_in = value.split(';').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect(),
+            "NotShowIn" => not_show_in = value.split(';').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect(),
+            "TryExec" => try_exec = value.to_string(),
+            "DBusActivatable" => dbus_activatable = value.eq_ignore_ascii_case("true"),
             "NoDisplay" | "Hidden" => {
                 if value.eq_ignore_ascii_case("true") {
                     hidden = true;
@@ -490,14 +527,35 @@ fn parse_desktop_file(id: &str, text: &str) -> Option<DesktopApp> {
             _ => {}
         }
     }
-    if !type_app || hidden || name.is_empty() || exec.is_empty() {
+    if !type_app || hidden || name.is_empty() {
         return None;
     }
-    let argv: Vec<String> = split_exec(&exec)
+    // Respect OnlyShowIn/NotShowIn against the current desktop names.
+    let current: Vec<String> = std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_else(|_| "Infinity:labwc".to_string())
+        .split(':').map(|s| s.to_string()).collect();
+    if !only_show_in.is_empty() && !only_show_in.iter().any(|d| current.contains(d)) {
+        return None;
+    }
+    if not_show_in.iter().any(|d| current.contains(d)) {
+        return None;
+    }
+    if !try_exec.is_empty() && command_in_path(&try_exec).is_none() {
+        return None;
+    }
+    if exec.is_empty() && !dbus_activatable {
+        return None;
+    }
+    let argv: Vec<String> = if exec.is_empty() {
+        // DBusActivatable with no Exec: launch via gio by desktop id.
+        vec!["gio".to_string(), "launch".to_string(), format!("{id}.desktop")]
+    } else {
+        split_exec(&exec)
         .iter()
         .map(|t| strip_field_codes(t))
         .filter(|t| !t.is_empty())
-        .collect();
+        .collect()
+    };
     if argv.is_empty() {
         return None;
     }
@@ -529,21 +587,16 @@ const BUILTIN_BINARIES: &[&str] = &[
 /// apps. New APT and Flatpak installs show up on the next scan.
 pub fn scan_desktop_apps() -> Vec<DesktopApp> {
     let mut found: BTreeMap<String, DesktopApp> = BTreeMap::new();
-    let mut seen_names: HashSet<String> = HashSet::new();
     for dir in desktop_dirs() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut files: Vec<std::path::PathBuf> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().map(|e| e == "desktop").unwrap_or(false))
-            .collect();
+        let mut files: Vec<std::path::PathBuf> = Vec::new();
+        collect_desktop_files(std::path::Path::new(&dir), 0, &mut files);
         files.sort();
         for path in files {
-            let Some(id) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
-                continue;
-            };
+            // Desktop-file id: path relative to the applications dir with
+            // '/' replaced by '-' (spec), e.g. kde/org.kde.foo.desktop.
+            let rel = path.strip_prefix(&dir).unwrap_or(&path);
+            let id = rel.with_extension("").to_string_lossy().replace('/', "-");
+            if id.is_empty() { continue; }
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
@@ -559,10 +612,6 @@ pub fn scan_desktop_apps() -> Vec<DesktopApp> {
                 .map(|e| e.rsplit('/').next().unwrap_or(e).to_string())
                 .unwrap_or_default();
             if BUILTIN_BINARIES.contains(&exe.as_str()) {
-                continue;
-            }
-            let name_key = app.name.to_lowercase();
-            if !found.contains_key(&id) && !seen_names.insert(name_key) {
                 continue;
             }
             found.insert(id, app);

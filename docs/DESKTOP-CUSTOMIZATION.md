@@ -133,15 +133,16 @@ exfatprogs).
 
 ## Infinity Notepad
 
-- Source and releases: https://github.com/zawarbaigofficial/InfinityNotepad
-- `fetch-upstream-apps.sh` downloads the latest `InfinityNotepad-linux-x64.tar.gz`
-  release into `build/apps/infinity-notepad` and saves its version tag.
+- Source: https://github.com/zawarbaigofficial/InfinityNotepad (Rust/iced GUI
+  editor, binary `InfinityNotepad`, default branch `main`; no `runtime/`
+  directory and no Helix environment).
+- `fetch-upstream-apps.sh` clones and builds it from source into
+  `build/apps/infinity-notepad` and saves the source revision.
 - The image installs the binary in `/opt/infinity-notepad`, a wrapper
-  `/usr/bin/infinity-notepad`, the icon `infinity-notepad`, the desktop entry
-  `/usr/share/applications/infinity-notepad.desktop`, and an auto-update helper
-  `/usr/lib/infinity/infinity-notepad-update`.
-- The updater checks the latest GitHub release at most once every 6 hours and
-  replaces `/opt/infinity-notepad` when a newer tag exists.
+  `/usr/bin/infinity-notepad` that execs it directly, the icon
+  `infinity-notepad`, and the desktop entry
+  `/usr/share/applications/infinity-notepad.desktop`. There is no
+  auto-update helper; updates ship with a rebuilt ISO.
 - Default handler for text files: `~/.config/mimeapps.list` and
   `/etc/xdg/mimeapps.list` map `text/plain`, Markdown, source-code and config
   MIME types to `infinity-notepad.desktop`. `text/html` stays with Brave.

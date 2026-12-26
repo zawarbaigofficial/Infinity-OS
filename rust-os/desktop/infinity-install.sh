@@ -515,9 +515,12 @@ fi
 # passwordless polkit rule and NetworkManager auth-polkit=false were for
 # the single-user live session with no polkit agent.
 rm -f "$TARGET/etc/polkit-1/rules.d/49-infinity-live.rules"
-if [ -f "$TARGET/etc/NetworkManager/NetworkManager.conf" ]; then
-  sed -i '/^auth-polkit=false$/d' "$TARGET/etc/NetworkManager/NetworkManager.conf"
-fi
+for nm_conf in "$TARGET/etc/NetworkManager/NetworkManager.conf" \
+               "$TARGET/etc/NetworkManager/conf.d/90-infinity.conf"; do
+  if [ -f "$nm_conf" ]; then
+    sed -i '/^auth-polkit=false$/d' "$nm_conf"
+  fi
+done
 
 mkdir -p "$TARGET/etc/infinity"
 printf '%s\n' "$USER_VAL" > "$TARGET/etc/infinity/desktop-user"

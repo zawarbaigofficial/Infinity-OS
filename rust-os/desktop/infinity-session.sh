@@ -203,6 +203,15 @@ prepare_labwc_config() {
     -e "s/@X_POLKIT@/${X_POLKIT}/g" -e "s/@Y_POLKIT@/${Y_POLKIT}/g" \
     -e "s/@POLKIT_W@/${POLKIT_W}/g" -e "s/@POLKIT_H@/${POLKIT_H}/g" \
     "$template" > "${labwc_dir}/rc.xml.tmp" && mv "${labwc_dir}/rc.xml.tmp" "${labwc_dir}/rc.xml"
+  # Reapply saved pointer settings: rc.xml is regenerated every boot, so
+  # natural-scroll / tap-to-click from settings.conf must be folded back in
+  # or they silently revert to template defaults after reboot.
+  SETTINGS_CONF="${DESKTOP_HOME}/.config/infinity-desktop/settings.conf"
+  NATURAL=no; TAP=yes
+  [ "$(sed -n 's/^natural_scroll=//p' "$SETTINGS_CONF" 2>/dev/null | head -n1)" = "true" ] && NATURAL=yes
+  [ "$(sed -n 's/^tap_click=//p' "$SETTINGS_CONF" 2>/dev/null | head -n1)" = "false" ] && TAP=no
+  sed -i -e "s|<naturalScroll>[a-z]*</naturalScroll>|<naturalScroll>${NATURAL}</naturalScroll>|g" \
+         -e "s|<tap>[a-z]*</tap>|<tap>${TAP}</tap>|g" "${labwc_dir}/rc.xml" 2>/dev/null || true
   if [ "$DESKTOP_UID" != 0 ]; then
     chown -R "$DESKTOP_UID:$DESKTOP_GID" "${DESKTOP_HOME}/.config" 2>/dev/null || true
   fi
@@ -266,11 +275,19 @@ if [ -S "${XDG_RUNTIME_DIR}/bus" ] && command -v gsettings >/dev/null 2>&1; then
   else
     COLOR_SCHEME="prefer-dark"
   fi
-  if start_compositor_cmd gsettings set org.gnome.desktop.interface color-scheme "$COLOR_SCHEME" >/dev/null 2>&1; then
+  if start_compositor_cmd gsettings set org.gnome.desktop.interface color-scheme "$COLOR_SCHEME" >/tmp/gsettings.log 2>&1; then
     log "GTK color scheme synced (${COLOR_SCHEME})"
   else
-    log "warning: could not set the GTK color scheme (${COLOR_SCHEME})"
+    log "warning: could not set the GTK color scheme (${COLOR_SCHEME}): $(cat /tmp/gsettings.log 2>/dev/null)"
   fi
+  GTK_THEME_NAME="$(sed -n 's/^gtk_theme=//p' "${DESKTOP_HOME}/.config/infinity-desktop/settings.conf" 2>/dev/null | head -n1)"
+  case "$GTK_THEME_NAME" in
+    ''|*[!A-Za-z0-9._-]*) ;;
+    *) export GTK_THEME="$GTK_THEME_NAME"
+       start_compositor_cmd gsettings set org.gnome.desktop.interface gtk-theme "$GTK_THEME_NAME" >/dev/null 2>&1 || log "warning: could not set GTK theme (${GTK_THEME_NAME})" ;;
+  esac
+else
+  log "warning: gsettings or session bus missing; GTK dark/light sync unavailable"
 fi
 
 # Notification daemon: serves org.freedesktop.Notifications on the session
@@ -369,7 +386,16 @@ fi
 mkdir -p /run/NetworkManager /var/lib/NetworkManager /run/wpa_supplicant /etc/NetworkManager/system-connections
 : > /tmp/NetworkManager.log
 if command -v NetworkManager >/dev/null 2>&1; then
-  NetworkManager --no-daemon >/tmp/NetworkManager.log 2>&1 &
+  # Supervised: restart with backoff if NM dies, re-unblocking Wi-Fi each
+  # time, so a crash does not leave the system offline until reboot.
+  ( nm_delay=1
+    while :; do
+      rfkill unblock all 2>/dev/null || true
+      NetworkManager --no-daemon >>/tmp/NetworkManager.log 2>&1
+      log "NetworkManager exited; restarting in ${nm_delay}s"
+      sleep "$nm_delay"
+      nm_delay=$((nm_delay * 2)); [ "$nm_delay" -gt 30 ] && nm_delay=30
+    done ) &
   (
     i=0
     while [ "$i" -lt 50 ]; do
@@ -417,13 +443,20 @@ for pk in /usr/libexec/packagekitd /usr/lib/packagekit/packagekitd /usr/lib/pack
 done
 # udisksd: mounts and unmounts internal disks and USB sticks for the "This
 # PC" disk list (there is no systemd to activate it on demand).
+UDISKSD=""
 for pk in /usr/libexec/udisks2/udisksd /usr/lib/udisks2/udisksd; do
-  if [ -x "$pk" ]; then
-    "$pk" >/tmp/udisksd.log 2>&1 &
-    log "udisksd started ($pk)"
-    break
-  fi
+  if [ -x "$pk" ]; then UDISKSD="$pk"; break; fi
 done
+if [ -n "$UDISKSD" ]; then
+  ( while :; do
+      "$UDISKSD" >>/tmp/udisksd.log 2>&1
+      log "udisksd exited; restarting in 2s"
+      sleep 2
+    done ) &
+  log "udisksd started ($UDISKSD, supervised)"
+else
+  log "warning: udisksd missing; This PC mount/unmount will not work"
+fi
 
 # Software backends: Ubuntu APT (PackageKit) and Flatpak/Flathub only.
 # Snap is not part of Infinity OS.
@@ -567,23 +600,57 @@ wayland_socket_name() {
   return 1
 }
 
-# Taskbar watchdog: keep exactly one infinity-panel running. If it crashes
-# or exits, log the exit status to /tmp/infinity-desktop.log and start it
-# again as the desktop user. It stops when labwc is gone, so a compositor
+# Taskbar watchdog: keep exactly one infinity-panel running. If it crashes,
+# hangs or exits, log the exit status to /tmp/infinity-desktop.log and start
+# it again as the desktop user, with exponential backoff so a crash loop
+# (for example a panic triggered by an open app window) cannot spin at
+# 1 restart/second forever. It stops when labwc is gone, so a compositor
 # restart or shutdown never leaves a stray taskbar or popup behind.
 # True when the taskbar window itself runs (argv has no --popup option).
 # Popup windows are also named infinity-panel, so pgrep alone is not enough.
-taskbar_running() {
-  for pid in $(pgrep -x infinity-panel 2>/dev/null); do
+# A zombie has an empty /proc/<pid>/cmdline, so the argv[0] check below is
+# what keeps a dead panel from looking alive.
+taskbar_pid() {
+  for pid in $(pgrep -x -U "$DESKTOP_UID" infinity-panel 2>/dev/null); do
+    argv0="$(tr '\0' '\n' < "/proc/${pid}/cmdline" 2>/dev/null | sed -n '1p')"
     first_arg="$(tr '\0' '\n' < "/proc/${pid}/cmdline" 2>/dev/null | sed -n '2p')"
-    [ -z "$first_arg" ] && return 0
+    case "${argv0##*/}" in
+      infinity-panel) ;;
+      *) continue ;;
+    esac
+    [ -n "$first_arg" ] && continue
+    state="$(awk '{print $3}' "/proc/${pid}/stat" 2>/dev/null)"
+    [ "$state" = "Z" ] && continue
+    echo "$pid"
+    return 0
   done
   return 1
 }
 
+taskbar_running() {
+  taskbar_pid >/dev/null 2>&1
+}
+
+# Signal a pid only after re-checking it really is the taskbar process.
+kill_taskbar_pid() {
+  pid="$1"
+  sig="$2"
+  argv0="$(tr '\0' '\n' < "/proc/${pid}/cmdline" 2>/dev/null | sed -n '1p')"
+  first_arg="$(tr '\0' '\n' < "/proc/${pid}/cmdline" 2>/dev/null | sed -n '2p')"
+  case "${argv0##*/}" in
+    infinity-panel) ;;
+    *) return 1 ;;
+  esac
+  [ -n "$first_arg" ] && return 1
+  kill "-${sig}" "$pid" 2>/dev/null
+}
+
 panel_watchdog() {
   wl_sock="${1:-}"
-  while pgrep -x labwc >/dev/null 2>&1; do
+  delay=1
+  crashes=0
+  heartbeat="${XDG_RUNTIME_DIR}/infinity-panel.heartbeat"
+  while pgrep -x -U "$DESKTOP_UID" labwc >/dev/null 2>&1; do
     if taskbar_running; then
       sleep 1
       continue
@@ -599,17 +666,54 @@ panel_watchdog() {
     fi
     log "panel watchdog: starting infinity-panel (${wl_sock})"
     echo "infinity-panel: panel watchdog starting (${wl_sock})" >> /tmp/infinity-desktop.log 2>/dev/null || true
+    rm -f "$heartbeat" 2>/dev/null || true
+    started="$(date +%s)"
     start_compositor_cmd env "WAYLAND_DISPLAY=${wl_sock}" infinity-panel \
       >>/tmp/infinity-desktop.log 2>&1 < /dev/null &
     panel_pid=$!
-    wait "$panel_pid"
+    # Wait for exit, but also health-check: the taskbar touches the
+    # heartbeat file every second. If it goes stale for 15 s after a 20 s
+    # startup grace, the panel is hung: terminate it (cmdline-checked)
+    # so the loop below restarts a fresh one.
+    while kill -0 "$panel_pid" 2>/dev/null; do
+      if ! pgrep -x -U "$DESKTOP_UID" labwc >/dev/null 2>&1; then
+        kill_taskbar_pid "$panel_pid" TERM || true
+        break
+      fi
+      now="$(date +%s)"
+      if [ $((now - started)) -gt 20 ] && [ -f "$heartbeat" ]; then
+        hb_mtime="$(stat -c %Y "$heartbeat" 2>/dev/null || echo 0)"
+        case "$hb_mtime" in ''|*[!0-9]*) hb_mtime=0 ;; esac
+        if [ "$hb_mtime" -gt 0 ] && [ $((now - hb_mtime)) -gt 15 ]; then
+          log "panel watchdog: infinity-panel heartbeat stale for $((now - hb_mtime))s; restarting hung taskbar"
+          echo "infinity-panel: panel watchdog: heartbeat stale; restarting hung taskbar" >> /tmp/infinity-desktop.log 2>/dev/null || true
+          kill_taskbar_pid "$panel_pid" TERM || true
+          sleep 2
+          kill_taskbar_pid "$panel_pid" KILL || true
+          break
+        fi
+      fi
+      sleep 1
+    done
+    wait "$panel_pid" 2>/dev/null
     panel_rc=$?
-    # clear popup pid files so a stale popup never blocks a new taskbar
-    rm -f "${XDG_RUNTIME_DIR}"/infinity-panel-*.pid 2>/dev/null || true
-    log "panel watchdog: infinity-panel exited with status ${panel_rc}; restarting in 1 s"
-    echo "infinity-panel: panel watchdog: infinity-panel exited with status ${panel_rc}; restarting in 1 s" >> /tmp/infinity-desktop.log 2>/dev/null || true
+    # Popup pid files are NOT deleted here: still-open popups keep their
+    # pid files (popup_pid() verifies /proc cmdline), so Super/toggles
+    # cannot orphan or duplicate them after a taskbar restart.
+    elapsed=$(( $(date +%s) - started ))
+    if [ "$elapsed" -ge 60 ]; then
+      delay=1
+      crashes=0
+    else
+      crashes=$((crashes + 1))
+    fi
+    log "panel watchdog: infinity-panel exited with status ${panel_rc} after ${elapsed}s (crash ${crashes}); restarting in ${delay} s"
+    echo "infinity-panel: panel watchdog: infinity-panel exited with status ${panel_rc} after ${elapsed}s; restarting in ${delay} s" >> /tmp/infinity-desktop.log 2>/dev/null || true
     wl_sock=""
-    sleep 1
+    sleep "$delay"
+    # Exponential backoff, capped: 1, 2, 4, 8, 16, 30, 30, ...
+    delay=$((delay * 2))
+    [ "$delay" -gt 30 ] && delay=30
   done
   log "panel watchdog: labwc is gone, stopping"
 }

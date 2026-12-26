@@ -106,11 +106,12 @@ copies the clean live system, installs GRUB for UEFI (with the removable
 `EFI/BOOT/BOOTX64.EFI` fallback) or BIOS, and creates the initramfs.
 
 After installation the computer boots from the disk, and the terminal prompt is
-`<user>@Infinitylinux`. Note: the installed system currently boots straight
-to your desktop (there is no login/lock screen yet) and the disk is not
-encrypted, so physical access means file access. Your password protects
-`sudo`/admin actions; Infinity Settings uses a narrow passwordless allowlist
-for its own system changes.
+`<user>@Infinitylinux`. The live ISO lets you press Enter at the welcome gate
+to enter the desktop with no password; an installed system instead requires
+your real password (PAM) at the login gate and fails closed if authentication
+cannot run. Note the disk is not encrypted, so physical access means file
+access. Your password also protects `sudo`/admin actions; Infinity Settings
+uses a narrow passwordless allowlist for its own system changes.
 
 ## Build the ISO yourself (Ubuntu 24.04 or newer)
 
@@ -210,9 +211,8 @@ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 - **Infinity Task Manager** is a Rust + GTK4/libadwaita application, built
   from the upstream source code at ISO build time (meson + cargo).
   `Ctrl+Shift+Esc` opens it from the desktop and from any labwc window.
-- **Infinity Notepad** is the Helix editor fork (terminal UI, Rust), built from
-  source at ISO build time. Its launcher opens it inside an Infinity Terminal
-  window.
+- **Infinity Notepad** is a Rust/iced GUI editor, built from source at ISO
+  build time (binary `InfinityNotepad`, shipped as `infinity-notepad`).
 - **Brave Browser** is extracted from the official Brave Debian package and set
   as the default browser for `http`, `https` and `text/html`.
 - **NetworkManager** is started by the live session; the desktop panel and
@@ -249,8 +249,8 @@ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
   [`CONTRIBUTING.md`](CONTRIBUTING.md) for the workflow, checks and rules, and
   the pull request and issue templates in `.github/`. Security problems go
   through [`SECURITY.md`](SECURITY.md), not public issues.
-- **Infinity Notepad** is the default text-file handler and updates itself from
-  its GitHub releases.
+- **Infinity Notepad** is the default text-file handler; it is updated by
+  rebuilding the ISO from the latest source, not by a self-updater.
 - **Desktop extras:** themes/icons/cursors come from
   https://github.com/ZorinOS (zorin-desktop-themes, zorin-icon-themes). Full
   sources, removed packages and customization keys are in

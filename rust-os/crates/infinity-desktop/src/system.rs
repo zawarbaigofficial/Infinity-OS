@@ -37,6 +37,15 @@ pub struct DesktopPrefs {
     pub ui_scale: u32,
     /// Taskbar layout: "center" (Windows 11) or "left".
     pub taskbar_align: String,
+    /// Colour mode: "dark" (default) or "light". The taskbar, its popups
+    /// and (through Settings) GTK/libadwaita apps follow this.
+    pub theme_mode: String,
+}
+
+impl DesktopPrefs {
+    pub fn light(&self) -> bool {
+        self.theme_mode == "light"
+    }
 }
 
 fn accent_color(name: &str) -> Color32 {
@@ -59,8 +68,58 @@ impl Default for DesktopPrefs {
             clock_24h: true,
             ui_scale: 100,
             taskbar_align: "center".to_string(),
+            theme_mode: "dark".to_string(),
         }
     }
+}
+
+/// Read one raw `key=value` from settings.conf.
+pub fn setting_value(key: &str) -> Option<String> {
+    let text = fs::read_to_string(config_file()).ok()?;
+    text.lines().find_map(|line| {
+        let (k, v) = line.split_once('=')?;
+        (k.trim() == key).then(|| v.trim().to_string())
+    })
+}
+
+/// Update one key in settings.conf, preserving every other line. The write
+/// is atomic (temp file + rename in the same directory) so a crash mid-write
+/// cannot truncate the user's settings. Keys/values with newlines or `=`
+/// in the key are rejected.
+pub fn set_setting(key: &str, value: &str) -> bool {
+    if key.is_empty()
+        || key.contains(|c: char| c == '=' || c.is_whitespace())
+        || value.contains(['\n', '\r'])
+    {
+        return false;
+    }
+    let file = config_file();
+    let mut lines: Vec<String> = fs::read_to_string(&file)
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    let mut replaced = false;
+    for line in &mut lines {
+        if let Some((k, _)) = line.split_once('=') {
+            if k.trim() == key {
+                *line = format!("{key}={value}");
+                replaced = true;
+            }
+        }
+    }
+    if !replaced {
+        lines.push(format!("{key}={value}"));
+    }
+    let Some(parent) = std::path::Path::new(&file).parent() else {
+        return false;
+    };
+    if fs::create_dir_all(parent).is_err() {
+        return false;
+    }
+    let tmp = format!("{file}.tmp-{}", std::process::id());
+    if fs::write(&tmp, lines.join("\n") + "\n").is_err() {
+        return false;
+    }
+    fs::rename(&tmp, &file).is_ok()
 }
 
 pub fn load_prefs() -> DesktopPrefs {
@@ -94,6 +153,11 @@ pub fn load_prefs() -> DesktopPrefs {
             .get("taskbar_align")
             .cloned()
             .unwrap_or_else(|| "center".to_string()),
+        theme_mode: if map.get("theme_mode").map(String::as_str) == Some("light") {
+            "light".to_string()
+        } else {
+            "dark".to_string()
+        },
     }
 }
 

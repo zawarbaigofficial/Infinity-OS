@@ -45,7 +45,7 @@ straight into a native Rust desktop on Wayland (labwc), on top of an Ubuntu
 | `rust-os/desktop/` | Live session script (`infinity-session.sh`), disk installer (`infinity-install.sh`), labwc config (`labwc/rc.xml`), `infinity-screenshot.sh`, `time-sync.sh` |
 | `rust-os/boot/` | Limine config and live boot init |
 | `rust-os/crates/infinity-desktop/assets/` | App icon PNG files |
-| `rust-os/scripts/fetch-upstream-apps.sh` | Fetches Infinity Task Manager, Infinity File Manager and Brave |
+| `rust-os/scripts/fetch-upstream-apps.sh` | Fetches/builds Infinity Task Manager, Infinity File Manager, Infinity Notepad, Brave and Zorin themes/icons |
 | `build-live-iso.sh` | Builds the rootfs, kernel/initramfs, squashfs and hybrid ISO |
 | `.github/workflows/build-live-iso.yml` | CI build, QEMU smoke test and artifact upload |
 

@@ -866,7 +866,15 @@ impl InfinityTerminal {
                             Stroke::new(1.0, theme::BORDER),
                         );
 
-                        let inner_rect = viewport_rect.shrink(12.0);
+                        let mut inner_rect = viewport_rect.shrink(12.0);
+                        if settings_open {
+                            // Inset text so long lines wrap before the
+                            // Settings popover instead of running under it;
+                            // egui_term resizes the PTY from this size.
+                            inner_rect.max.x = (viewport_rect.right() - 302.0 - 12.0)
+                                .max(inner_rect.min.x + 160.0)
+                                .min(inner_rect.max.x);
+                        }
                         let has_backend = tabs
                             .get(active)
                             .and_then(|tab| tab.backend.as_ref())
