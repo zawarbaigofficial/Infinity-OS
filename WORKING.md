@@ -115,6 +115,15 @@ Rules:
 
 ## Work log
 
+### 2026-12-26 — CI runs 56-58 root cause: Task Manager OnceLock<Settings> not Sync
+- **Agent:** OSBuilder (CI watch)
+- **Commit:** `pending`
+- **Changed:** Run 58 annotations identified the failure: Infinity Task Manager did not compile — `static OnceLock<Option<gio::Settings>>` violates Sync (`*mut c_void` cannot be shared between threads), so fetch-upstream-apps correctly failed hard on the missing app. Fixed in Infinity-Task-Manager `841f825` by caching the Settings object thread-locally and cloning it out. fetch-upstream-apps.sh now also logs the exact upstream HEAD cloned for each app, so the ISO's upstream versions are provable from the build log (latest default-branch code, unpinned, no stale staging on a fresh runner).
+- **Files:** rust-os/scripts/fetch-upstream-apps.sh, WORKING.md (Task Manager fix is in its own repo)
+- **Checked:** bash -n fetch script; run 58 annotations; local File Manager + Notepad release builds pass.
+- **Not checked:** Task Manager compile until this CI run; ISO boot/runtime/hardware.
+- **Next:** watch CI to green (ISO + QEMU + release publish), verify single rolling v1.0.0-beta release/tag.
+
 ### 2026-12-26 — CI run 56 fetch failure: per-app logs + error annotations
 - **Agent:** OSBuilder (CI watch)
 - **Commit:** `pending`

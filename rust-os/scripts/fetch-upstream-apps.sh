@@ -50,6 +50,7 @@ clone_source() {
   mkdir -p "$(dirname "${dest}")"
   log "cloning ${repo}"
   git clone --depth 1 "${repo}" "${dest}"
+  log "upstream HEAD for ${repo}: $(git -C "${dest}" rev-parse HEAD)"
 }
 
 short_rev() {
